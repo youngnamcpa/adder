@@ -1,0 +1,10 @@
+
+__pycache__/
+*.pyc
+
+# 받기 캐시 · 평가 산출(저장소 안에서 도구를 돌릴 때 생긴다)
+adder/키트/_dartcache/
+_dartcache/
+수출대조캐시/
+# _raw/ 는 저장소 어디의 _raw 든 가린다. 키트 견본 _raw 를 커밋해야 하면 아래에 「!adder/키트/<견본 경로>/_raw/」 예외 줄을 더하거나 git add -f 로 넣는다
+_raw/

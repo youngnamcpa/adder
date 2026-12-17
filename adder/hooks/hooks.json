@@ -1,0 +1,42 @@
+{
+  "description": "ADDER 갈래 발동 장부와 키트 파이썬. 훅은 키트 파이썬(키트파이썬.sh, 키트 가상환경 먼저)으로 돈다. sh 가 없는 셸(윈도우 PowerShell)이면 종전처럼 python 으로 돈다. 발동장부 훅은 늘 0 으로 끝나므로 두 번 돌지 않는다. 세션 시작 때 평가 폴더의 Bash 명령이 같은 파이썬을 쓰게 PATH 줄을 적는다. 평가 폴더 안에서만 서브에이전트 발동 · 종료와 갈래 산출의 변경을 _raw/_발동장부.jsonl 에 적고, 본선이 갈래 산출이나 장부를 직접 쓰는 호출을 거부한다",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/키트파이썬.sh\" 환경 || exit 0", "timeout": 10}
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Agent|Task|Write|Edit|MultiEdit|NotebookEdit|Bash)$",
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/키트파이썬.sh\" 훅 || python -B -X utf8 \"${CLAUDE_PLUGIN_ROOT}/키트/스크립트/발동장부.py\" 훅", "timeout": 20}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Agent|Task|Write|Edit|MultiEdit|NotebookEdit|Bash)$",
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/키트파이썬.sh\" 훅 || python -B -X utf8 \"${CLAUDE_PLUGIN_ROOT}/키트/스크립트/발동장부.py\" 훅", "timeout": 20}
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/키트파이썬.sh\" 훅 || python -B -X utf8 \"${CLAUDE_PLUGIN_ROOT}/키트/스크립트/발동장부.py\" 훅", "timeout": 20}
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/키트파이썬.sh\" 훅 || python -B -X utf8 \"${CLAUDE_PLUGIN_ROOT}/키트/스크립트/발동장부.py\" 훅", "timeout": 30}
+        ]
+      }
+    ]
+  }
+}
