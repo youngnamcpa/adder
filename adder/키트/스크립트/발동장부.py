@@ -1433,8 +1433,9 @@ def 다시돌기적기(raw: str, 길: str, 무엇: str, 회: int | None = None) 
     """막음 · 멈춤 한 번을 회차 기록(`_raw/다시돌기.jsonl`)에 한 줄 덧붙인다. 돌려줌: (회, 그 길의 줄들).
     회는 그 막음까지 다시 돈 횟수다(첫 막음 0). 회를 주지 않으면 그 길의 앞 줄 수다(막음마다 센다. 내용이 같아도 센다).
     회를 주면(갈래 재개: 발동 장부가 센 시도 수) 앞 줄의 회보다 클 때만 새 줄을 적는다(같은 시도에 관문을 거듭 돌려도 한 번).
-    raw 폴더가 없으면 적지 않고 (0, []) 이다(시험 · 견본 폴더를 더럽히지 않는다)."""
-    if not raw or not os.path.isdir(raw):
+    raw 폴더가 없으면 적지 않고 (0, []) 이다(시험 · 견본 폴더를 더럽히지 않는다).
+    raw 가 다른 폴더의 _raw 를 가리키는 링크면(`링크raw` · 사본 폴더에서 회차 _raw 를 이어 붙인 시험 실행) 적지 않고 (0, []) 이다."""
+    if not raw or not os.path.isdir(raw) or 링크raw(raw):
         return 0, []
     줄들 = 다시돌기줄(raw, 길)
     if 회 is None:
@@ -1448,6 +1449,35 @@ def 다시돌기적기(raw: str, 길: str, 무엇: str, 회: int | None = None) 
     except OSError:
         return 회, 줄들
     return 회, 줄들 + [x]
+
+
+def _회차폴더인가(d: str) -> bool:
+    """d 가 평가 회차 폴더인가(키트를 편 표지 `키트펴기.json` · `진행판.json` 또는 평가 가정 파일 `가정*.json`(예시 · 템플릿 빼고)이 있다)."""
+    try:
+        이름들 = os.listdir(d)
+    except OSError:
+        return False
+    if "키트펴기.json" in 이름들 or "진행판.json" in 이름들:
+        return True
+    return any(n.startswith("가정") and n.endswith(".json") and "예시" not in n and "템플릿" not in n for n in 이름들)
+
+
+def 링크raw(raw: str | None) -> bool:
+    """raw 폴더가 **다른 회차 폴더의 _raw** 를 가리키는 링크인가(1.3.1 D1).
+    갈래가 사본 폴더에 가정만 복사하고 `_raw` 를 회차 _raw 로 이어 붙여 시험 실행을 하면, 그 실행의 다시 돌기 기록이 회차 기록에 적혀
+    본선의 실제 다시 돌기 횟수를 먼저 먹는다. 그런 실행은 회차 밖(`회차안` 거짓)과 같게 본다.
+    회차 자신의 _raw 가 링크인 경우(_raw 를 다른 저장소에 두고 이어 붙인 회차)는 세는 쪽이다: 링크가 가리키는 곳의 부모 폴더가
+    회차 폴더(`_회차폴더인가`)일 때만 사본으로 본다. 폴더째 링크(사본 폴더 = 회차 폴더)도 회차 안이다."""
+    if not raw:
+        return False
+    a = os.path.abspath(raw)
+    try:
+        진 = os.path.realpath(a)
+        if 진 == os.path.join(os.path.realpath(os.path.dirname(a)), os.path.basename(a)):
+            return False
+        return _회차폴더인가(os.path.dirname(진))
+    except OSError:
+        return False
 
 
 def 회차안(산출: str | None, 회차: str | None) -> bool:

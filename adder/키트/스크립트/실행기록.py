@@ -232,6 +232,85 @@ def 마감받기(회차, 가정, 지정=None):
     return d, p, []
 
 
+점검이름 = "모델점검.json"               # 기본 사슬 「점검」 단계의 기록(`_raw/모델점검.json`)
+
+
+def 점검후보(회차):
+    """회차 `_raw` 의 모델 점검 기록(이름 「모델점검*.json」, 실행 기록 파일은 뺀다)."""
+    return sorted(p for p in glob.glob(os.path.join(회차 or "", "_raw", "모델점검*.json")) if not p.endswith(꼬리))
+
+
+def _점검확인(p, 가정):
+    """모델 점검 기록 파일 하나를 본다. 낸 것: (기록 dict 또는 None, 걸림). 실행 기록(도구 「모델점검」)의 입력 가정 해시 = 지금 가정,
+    결과 해시 = 파일, 기록의 격자 워크북 해시 = 실행 기록의 워크북 해시."""
+    try:
+        d = json.load(io.open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, ["모델 점검 기록을 못 읽었다(%s)" % os.path.basename(p)]
+    if not isinstance(d, dict) or d.get("형식") != "모델점검/1":
+        return None, ["모델 점검 기록의 형식이 「모델점검/1」 이 아니다(%s)" % os.path.basename(p)]
+    기록, 걸림 = 확인(p, "모델점검", 가정)
+    if not 걸림 and ((기록.get("입력") or {}).get("워크북해시") != (d.get("격자") or {}).get("워크북해시")):
+        걸림 = ["모델 점검 기록의 격자 워크북 해시가 실행 기록과 다르다(%s)" % os.path.basename(p)]
+    if 걸림:
+        return None, 걸림
+    d["_파일"] = p
+    return d, []
+
+
+def 점검받기(회차, 가정, 지정=None):
+    """게이트 ⑥ · 넘긴몫 · 레터 · 워크북마감(I-155)이 같이 쓰는 모델 점검 기록. 낸 것: (기록 dict 또는 None, 경로 또는 None, 걸림).
+    받는 조건은 `마감받기` 와 같다: 실행 기록의 입력 가정 해시 = 지금 가정, 결과 해시 = 파일. 내용이 다른 후보 둘이면 받지 않는다.
+    기록이 없어서 지나는 길은 없다(받는 쪽이 막는다)."""
+    if 지정:
+        d, 걸림 = _점검확인(지정, 가정)
+        return (d, 지정, []) if d is not None else (None, 지정, 걸림)
+    받은, 버린 = {}, []
+    for p in 점검후보(회차):
+        d, 걸림 = _점검확인(p, 가정)
+        if 걸림:
+            버린.append("%s: %s" % (os.path.relpath(p, 회차), 걸림[0]))
+            continue
+        받은.setdefault(파일해시(p), []).append((p, d))
+    if not 받은:
+        return None, None, (["확인되는 모델 점검 기록이 없다"] + 버린[:3]) if 버린 else ["모델 점검 기록이 없다(기본 사슬 「점검」 단계)"]
+    if len(받은) > 1:
+        return None, None, ["확인되는 모델 점검 기록이 내용이 다른 것 %d개다(%s): --점검 으로 하나를 준다"
+                            % (len(받은), " · ".join(os.path.relpath(v[0][0], 회차) for v in 받은.values()))]
+    p, d = min(next(iter(받은.values())), key=lambda x: x[0])
+    return d, p, []
+
+
+def 점검격자곳(점, 점곳=None):
+    """모델 점검 기록이 가리키는 격자 워크북(`_raw/점검격자/부음.xlsx`). 상대 경로는 기록 곁에서 푼다. 없으면 None."""
+    p = ((점 or {}).get("격자") or {}).get("워크북")
+    if not p:
+        return None
+    if not os.path.isabs(p) and 점곳:
+        p = os.path.join(os.path.dirname(os.path.abspath(점곳)), p)
+    return p if os.path.isfile(p) else None
+
+
+def 라벨워크북(기록):
+    """자체검사 라벨(12번 줄 이름 · 단위)을 읽을 워크북. 모델 점검 기록이면 그 격자 워크북(파일 해시 = 기록의 워크북해시일 때만),
+    아니면 None. 격자는 붓기가 부은 같은 스캐폴드라 12번 B · C 열이 마감본과 같다(레터 초안이 예전에 마감본에서 읽던 것)."""
+    if not isinstance(기록, dict) or 기록.get("형식") != "모델점검/1":
+        return None
+    p = 점검격자곳(기록, 기록.get("_파일"))
+    if p and 파일해시(p) == (기록.get("격자") or {}).get("워크북해시"):
+        return p
+    return None
+
+
+def 대조워크북해시(기록):
+    """대조 결과를 받을 때 맞댈 워크북 해시: 워크북 마감 기록이면 마감본, 모델 점검 기록이면 격자 워크북."""
+    if not isinstance(기록, dict):
+        return None
+    if 기록.get("형식") == "모델점검/1":
+        return (기록.get("격자") or {}).get("워크북해시")
+    return (기록.get("워크북") or {}).get("파일해시")
+
+
 def 대조후보(회차, 지정=None):
     """회차 `_raw` 와 `_raw/*/` 의 `대조*.txt` · `_대조*.txt`(`도구대조` 제외) 가운데 「어긋난 자리 N곳」 이 있는 파일을 [(N, 경로)] 로 낸다(최근 것부터).
     지정이 있으면 그 파일 하나."""
@@ -255,12 +334,14 @@ def 대조후보(회차, 지정=None):
     return 낸
 
 
-def 대조받기(회차, 가정, 지정=None, 마감본해시=None, 새로=None):
+def 대조받기(회차, 가정, 지정=None, 마감본해시=None, 새로=None, 재계산=None):
     """게이트 ⑤ 와 레터가 같이 쓰는 대조 결과. 낸 것: (N 또는 None, 경로 또는 None, 걸림 목록).
     새로 = (마감본 경로, 가정 경로) 를 주면(게이트 ⑤) 대조.py 의 맞대기를 그 마감본으로 새로 돌려 N 을 직접 센다. 넘긴 파일(지정, 없으면
     회차의 가장 최근 대조 결과)은 쓰지 않고 맞대기만 한다. 그 파일의 N 이 새 N 과 다르면 걸림이다. 파일이 없어도 새 N 으로 센다.
     새로 가 없으면(레터 글) 실행 기록이 맞고(가정 해시 · 결과 해시) 기록의 워크북 해시가 마감본 해시와 같고 기록의 어긋난 자리 수가
-    파일과 같은 첫 파일을 받는다. 마감본 해시를 모르면(확인된 마감 기록이 없으면) 받지 않는다."""
+    파일과 같은 첫 파일을 받는다. 마감본 해시를 모르면(확인된 마감 기록이 없으면) 받지 않는다.
+    마감본해시 자리에는 대조한 워크북의 해시를 준다. 레터만 길은 모델 점검 기록의 격자 워크북(`대조워크북해시`).
+    재계산 = "formulas" 면 새로 돌리는 대조가 formulas 한 번 읽기로 돈다(엑셀 · LibreOffice 를 부르지 않는다. 레터만 길)."""
     if not 마감본해시:
         return None, None, ["확인된 마감본이 없어 대조 결과를 받지 않는다"]
     if 새로:
@@ -268,8 +349,8 @@ def 대조받기(회차, 가정, 지정=None, 마감본해시=None, 새로=None)
         try:
             import 대조 as _대                                  # noqa: PLC0415
             if 파일해시(마감본) != 마감본해시:
-                return None, None, ["대조할 마감본의 해시가 확인된 마감본과 다르다"]
-            _글, n = _대.대조(마감본, 가정경로)
+                return None, None, ["대조할 워크북의 해시가 확인된 기록(마감본 · 격자 워크북)과 다르다"]
+            _글, n = _대.대조(마감본, 가정경로, 재계산방식=재계산)
             지문경보 = list(getattr(_대.대조, "지문경보", []) or [])
         except BaseException as e:                         # noqa: BLE001 (대조 안의 SystemExit 포함)
             return None, None, ["대조를 새로 돌리지 못했다(%s: %s)" % (type(e).__name__, str(e)[:160])]

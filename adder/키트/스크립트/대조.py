@@ -321,6 +321,59 @@ def 재계산(워크북, 시나리오, 지, 지문없이=False):
     return 읽기, 임시
 
 
+def 한번읽기재계산():
+    """formulas 한 번 읽기 재계산 함수를 낸다(L1 카드 2 · H12). 워크북을 한 번만 읽고 적용 시나리오 칸만 `calculate(inputs=…)` 로 바꿔
+    세 시나리오를 푼다. 엑셀 · LibreOffice 를 부르지 않는다. 견주는 규칙(`견주기`)은 그대로다. 해석기 갈음(SEARCH)은 `모델점검.해석기준비` 한 곳."""
+    모 = {}
+
+    def 재계산f(워크북, 시나리오, 지, 지문없이=False):
+        import openpyxl
+        import formulas
+        if 모.get("곳") != os.path.abspath(워크북):
+            wb = openpyxl.load_workbook(워크북)
+            지.확인(wb, 필수=not 지문없이)            # 원래 재계산과 같은 짝 확인
+            wb.close()
+            importlib.import_module("모델점검").해석기준비()
+            모.clear()
+            모["곳"] = os.path.abspath(워크북)
+            모["xl"] = formulas.ExcelModel().loads(워크북).finish()
+            모["이름"] = os.path.basename(워크북).upper()
+        시트명, 칸 = 지.자리(*적용시나리오칸)
+        찾 = ("'[%s]%s'!%s" % (모["이름"], 시트명, 칸.replace("$", ""))).upper()
+        키 = next((k for k in 모["xl"].cells if k.upper() == 찾), None)
+        if 키 is None:
+            raise _좌표.좌표오류("적용 시나리오 칸을 formulas 모형에서 못 찾았습니다: %s" % 찾)
+        풀 = 모["xl"].calculate(inputs={키: 시나리오})
+        값 = {k.upper(): v for k, v in 풀.items()}
+
+        def 읽기(시트, 셀):
+            v = 값.get(("'[%s]%s'!%s" % (모["이름"], 시트.upper(), 셀)).upper())
+            if v is None:
+                return 값없음
+            try:
+                x = v.value[0, 0]
+            except Exception:                            # noqa: BLE001
+                x = getattr(v, "value", v)
+            try:
+                return float(x)
+            except Exception:                            # noqa: BLE001
+                return x
+        return 읽기, None
+    return 재계산f
+
+
+def 해석기글(재계산방식):
+    """대조 결과 머리에 적는 해석기 줄과 실행 기록 요약 칸."""
+    if 재계산방식 != "formulas":
+        return None, {}
+    try:
+        import formulas
+        판 = getattr(formulas, "__version__", None)
+    except ImportError:
+        판 = None
+    return ("재계산: formulas %s · 한 번 읽기(엑셀 · LibreOffice 를 부르지 않는다 · 갈음 SEARCH)" % 판), {"해석기": "formulas", "해석기판": 판}
+
+
 def _가름(x):
     """읽은 값을 가른다 → ("수", float) · ("빈칸", None) · ("글", 글). 엑셀 오류 값(#N/A · #REF! …)은 글이다."""
     if x is 값없음:
@@ -517,8 +570,10 @@ def 구조견줌(워크북, 지, 지문없이=False):
     return [말 + " — **좌표 지도와 다릅니다**"] + 경보, 경보
 
 
-def 대조(워크북, 가정경로, 임계=1.0, 상대=1e-9, 지문없이=False):
-    """→ (글, 어긋난 자리 수). 지문 경보(스캐폴드 지문 · 지문 미확인)는 `대조.지문경보` 에 남긴다."""
+def 대조(워크북, 가정경로, 임계=1.0, 상대=1e-9, 지문없이=False, 재계산방식=None):
+    """낸 것: (글, 어긋난 자리 수). 지문 경보(스캐폴드 지문 · 지문 미확인)는 `대조.지문경보` 에 남긴다.
+    재계산방식 = "formulas" 면 formulas 한 번 읽기(`한번읽기재계산`), 아니면 `재계산`(LibreOffice 가 있으면 그것, 없으면 formulas)."""
+    풀기 = 한번읽기재계산() if 재계산방식 == "formulas" else 재계산
     가정 = json.load(io.open(가정경로, "r", encoding="utf-8"))
     # 스키마 v13(기간 ID · 구조)으로 — 옛 판(v12)과 다리가 편 옛꼴가정만 다리가 그 자리에서 옮긴다(붓기가 부은 값과 같은 가정).
     # 기간 부분만 옮긴 v13(구조가 없는 파일) · v13 에서 없어진 키가 든 파일은 엔진의 검증이 가정오류로 멈춘다
@@ -540,14 +595,15 @@ def 대조(워크북, 가정경로, 임계=1.0, 상대=1e-9, 지문없이=False)
     for 시 in 시나리오목록:
         E = _엔진.계산(가정, 시)
         대상글 = 대상글 or 대상말(지, E)                        # 무엇을 견주고 무엇을 견주지 않는가 — 구조가 정하니 시나리오마다 같다
-        읽기, 임시 = 재계산(워크북, 시, 지, 지문없이)
+        읽기, 임시 = 풀기(워크북, 시, 지, 지문없이)
         줄.append("")
         줄.append("════ 시나리오: %s ════" % 시)
         try:
             시줄, n, 수 = 견주기(E, 읽기, 지, 임계, 상대)
         finally:
-            import shutil
-            shutil.rmtree(임시, ignore_errors=True)
+            if 임시:
+                import shutil
+                shutil.rmtree(임시, ignore_errors=True)
         줄.extend(시줄)
         총어긋남 += n
         for k in 총수:
@@ -564,10 +620,15 @@ def 대조(워크북, 가정경로, 임계=1.0, 상대=1e-9, 지문없이=False)
             시트별.setdefault(시, []).append(int(번))
         대상글 = (대상글 or "") + "\n  엔진 값 없음 · 워크북 0 인 줄(%d줄 — 견주지 않는 칸) — %s" % (
             len(없음0줄), " / ".join("%s번 %s" % (시, " · ".join("%d" % n for n in sorted(ns))) for 시, ns in sorted(시트별.items(), key=lambda x: int(x[0]))))
+    해줄, _해 = 해석기글(재계산방식)
+    if 해줄:
+        지문줄 = 지문줄 + [해줄]
+    대조.견준칸 = 총수["전열"] + 총수["스칼라"]
     return 머리 + "\n" + (대상글 or "") + "\n" + "\n".join(지문줄) + "\n" + "\n".join(줄), 총어긋남
 
 
 대조.지문경보 = []
+대조.견준칸 = None
 대조.줄수 = {}                      # 마지막 대조의 줄 수 — 대조 줄 · 열 줄 · 값 줄 · 엔진 미계산 · 견주지 않는 줄
 
 
@@ -579,6 +640,8 @@ def main():
     ap.add_argument("--출력", default=None)
     ap.add_argument("--자체검사만", action="store_true")
     ap.add_argument("--경보무시", action="store_true", help="자체 검사 경보만 있으면 rc에 반영하지 않는다")
+    ap.add_argument("--재계산", default=None, choices=("formulas",),
+                    help="formulas 한 번 읽기로만 다시 계산한다(엑셀 · LibreOffice 를 찾지 않는다 · 기본 사슬의 내부 워크북 대조)")
     ap.add_argument("--지문없이", action="store_true",
                     help="배치 지문이 없는 옛 워크북도 대조한다 — 짝을 확인하지 못했으므로 「지문 미확인」 경보가 남고 rc=1 이다")
     a = ap.parse_args()
@@ -639,7 +702,7 @@ def main():
         조각.append("(대조 본체는 돌리지 않았습니다 — 워크북 미지정 또는 --자체검사만)")
     else:
         try:
-            본문, n = 대조(워크북, 가정경로, a.임계, a.상대, 지문없이=a.지문없이)
+            본문, n = 대조(워크북, 가정경로, a.임계, a.상대, 지문없이=a.지문없이, 재계산방식=a.재계산)
             지문경보 = 대조.지문경보
         except _좌표.좌표오류 as e:
             sys.stderr.write("좌표 오류 — %s\n" % e)
@@ -664,7 +727,9 @@ def main():
         # 실행 기록: 입력(가정 · 워크북) 해시와 결과 파일 해시. 게이트 ⑤ 는 이 기록이 맞는 대조 결과만 받는다
         import 실행기록 as _기                                  # noqa: PLC0415
         _기.남기기("대조", [_경로], 가정, 입력={"워크북해시": _기.파일해시(워크북) if 워크북 and os.path.isfile(워크북) else None},
-                 요약={"어긋난자리": n if (워크북 is not None and not a.자체검사만) else None, "자체오류": 자체오류, "자체경보": 자체경보})
+                 요약=dict({"어긋난자리": n if (워크북 is not None and not a.자체검사만) else None, "자체오류": 자체오류, "자체경보": 자체경보,
+                           "견준칸": 대조.견준칸 if (워크북 is not None and not a.자체검사만) else None},
+                          **(해석기글(a.재계산)[1] if (워크북 is not None and not a.자체검사만) else {})))
     if n or 자체오류 or 지문경보 or (자체경보 and not a.경보무시):      # 지문 경보는 --경보무시 로 안 넘어간다(짝이 깨진 것이다)
         sys.exit(발견)
     sys.exit(통과)

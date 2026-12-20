@@ -9,7 +9,7 @@
     python -X utf8 스크립트/준비점검.py --망없이 --엑셀안봄    # 접속 시험 · 엑셀 띄우기 없이(시험용)
 
 점검 열여덟(멈추지 않고 끝까지 돈 뒤 표 한 장)
-  ① 파이썬 ≥ 3.11(필수)  ② requests · openpyxl(필수. 없으면 키트 가상환경 `~/.dcf캐시/venv` 를 만드는 세 줄을 안내한다)  ③ 엑셀 계산 — Excel + pywin32 또는 formulas(선택)  ④ Excel 프로그램(선택 · Windows 에서
+  ① 파이썬 ≥ 3.11(필수)  ② requests · openpyxl · formulas(필수. formulas 는 고정 판 · ③ 이 판을 본다. 없으면 키트 가상환경 `~/.dcf캐시/venv` 를 만드는 세 줄을 안내한다)  ③ 엑셀 계산: Excel + pywin32 또는 formulas(선택)  ④ Excel 프로그램(선택 · Windows 에서
   따로 띄운 인스턴스만 열고 닫는다 — 열어 둔 엑셀에 붙지 않는다)  ⑤ Edge · Chrome · ffmpeg(선택)  ⑥ OPENDART_API_KEY(한국 회사면 필요)
   ⑦ SEC_CONTACT_EMAIL(미국 회사면 필요 · 없으면 한국 회사도 해외 동종이 빠진다)  ⑧ DART 접속 1회(⑥ 이 있을 때)  ⑨ SEC 접속 1회(⑦ 이 있을 때)  ⑩ DART MCP(한국 회사면 필요) — `.mcp.json` 의 `dart`
   서버로 initialize · tools/list 한 번(주소가 없으면 「주소 없음」)  ⑪ 기저율 패널(KR · US 가공 CSV)  ⑫ 버전(`버전.json` ↔ 저장소 최신 tag)
@@ -41,6 +41,7 @@ import argparse
 import datetime
 import getpass
 import glob
+import io
 import importlib.util
 import json
 import os
@@ -178,14 +179,14 @@ def _있나(모듈):
         return False
 
 
-선택패키지 = (("truststore", ("truststore",), "KIRS 리포트 인증서"), ("pymupdf", ("pymupdf", "fitz"), "PDF 글 뽑기"),
-            ("formulas", ("formulas",), "엑셀 없이 수식 재계산"))
+선택패키지 = (("truststore", ("truststore",), "KIRS 리포트 인증서"), ("pymupdf", ("pymupdf", "fitz"), "PDF 글 뽑기 · 인쇄용 레터 PDF"))
+필수패키지 = ("requests", "openpyxl", "formulas")       # formulas 는 L1 카드 2(H10)부터 필수다. 기본 사슬의 모델 점검과 엔진 = 워크북 대조가 쓴다
 
 
 def 점검_패키지():
-    """② 필수 둘(requests · openpyxl). 선택 셋(truststore · pymupdf · formulas)은 상태를 바꾸지 않고 말에 싣는다.
-    맥 평가 폴더 venv 에 선택 셋이 없어 KIRS 0건 · PDF 글 못 뽑음이 늦게 드러났다. 첫 실행에서 설치 줄을 보인다."""
-    없음 = [m for m in ("requests", "openpyxl") if not _있나(m)]
+    """② 필수 셋(requests · openpyxl · formulas). 선택 둘(truststore · pymupdf)은 상태를 바꾸지 않고 말에 싣는다.
+    맥 평가 폴더 venv 에 선택 패키지가 없어 KIRS 0건 · PDF 글 못 뽑음이 늦게 드러났다. 첫 실행에서 설치 줄을 보인다."""
+    없음 = [m for m in 필수패키지 if not _있나(m)]
     선택없음 = [이름 for 이름, 모듈들, _뜻 in 선택패키지 if not any(_있나(m) for m in 모듈들)]
     말 = ("없음: " + " · ".join(없음)) if 없음 else ""
     if 선택없음 and not 없음 and 가상길():              # 가상환경이 없고 지금 파이썬이 pip 를 막는다. ③ 안내의 세 줄이 선택 셋까지 넣는다
@@ -224,15 +225,36 @@ def 엑셀있나(띄우기=True):
         return "없음"
 
 
+def 수식판말():
+    """formulas 판이 requirements.txt 고정 판과 다르면 경보 글(같으면 판만). 모델 점검 · 대조의 판정이 해석기 판에 기댄다(L1 카드 2)."""
+    try:
+        import importlib.metadata as _md             # noqa: PLC0415
+        판 = _md.version("formulas")
+    except Exception:                                # noqa: BLE001
+        return ""
+    고정 = None
+    try:
+        for 줄 in io.open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "requirements.txt"), encoding="utf-8"):
+            m = re.match(r"^\s*formulas\s*==\s*([0-9][^\s;#]*)", 줄)
+            if m:
+                고정 = m.group(1)
+    except OSError:
+        pass
+    if 고정 and 판 != 고정:
+        return "경보: formulas %s 이 고정 판 %s 과 다르다(키트 가상환경에 고정 판을 다시 설치한다)" % (판, 고정)
+    return "formulas %s" % 판
+
+
 def 점검_엑셀(띄우기=True):
     """④ Excel 프로그램 · ③ 엑셀 계산(Excel + pywin32 이면 그것, 아니면 formulas)."""
     엑 = 엑셀있나(띄우기)
     py = _있나("win32com") and _있나("pythoncom")
     fo = _있나("formulas")
+    판말 = 수식판말() if fo else ""
     if 엑 == "있음" and py:
-        셋 = _항목(3, "통과", "Excel · pywin32")
+        셋 = _항목(3, "통과", "Excel · pywin32" + (" · " + 판말 if 판말 else ""))
     elif fo:
-        셋 = _항목(3, "통과", "formulas" + ("(Excel 은 보지 않음)" if 엑 == "보지 않음" else ""))
+        셋 = _항목(3, "통과", (판말 or "formulas") + ("(Excel 은 보지 않음)" if 엑 == "보지 않음" else ""))
     else:
         필수없음 = not (_있나("requests") and _있나("openpyxl"))
         셋 = _항목(3, "선택없음", "Excel · LibreOffice · formulas 가 없다 — 워크북은 값만 붓고 수식 재계산은 건너뛴다",

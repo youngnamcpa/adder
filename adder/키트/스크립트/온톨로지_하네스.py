@@ -637,6 +637,41 @@ def _estimate_yr5_weighted_growth(bp: dict, h_periods: list[str], tv_g: float) -
     return round(weighted_sum / max(1e-6, total_w), 4)
 
 
+def _사이클기본(키: str):
+    """사전컴파일기본값.json 의 그 키 값(1.3.1 D8 사이클수렴연수 · 사이클예측창상한). 키가 없으면 KeyError(조용히 다른 값을 쓰지 않는다)."""
+    import io
+    import json
+    import os
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "사전컴파일기본값.json")
+    return copy.deepcopy(json.load(io.open(p, encoding="utf-8"))[키]["값"])
+
+
+def _숫자들(v) -> list:
+    if isinstance(v, bool):
+        return []
+    if isinstance(v, (int, float)):
+        return [float(v)]
+    if isinstance(v, dict):
+        return [x for w in v.values() for x in _숫자들(w)]
+    if isinstance(v, (list, tuple)):
+        return [x for w in v for x in _숫자들(w)]
+    return []
+
+
+def 판가축설계(bp: dict) -> bool:
+    """설계도가 매출구분의 판가(단가 변동률)를 움직였나(1.3.1 D8). 컴파일 판가 축(사전컴파일 `판가축줄`: 설계도가 판가를 움직인 단가 변동률 줄)과
+    같은 뜻을 설계도에서 읽는다: 매출구분 칸 「단가변동률」 또는 동인가정 「구분{n}_단가변동률」 에 0 아닌 숫자가 하나라도 있으면 참."""
+    drv = bp.get("동인가정") or {}
+    for s in (bp.get("매출구분") or []):
+        if not isinstance(s, dict):
+            continue
+        n = s.get("번호")
+        spec = s.get("단가변동률") if s.get("단가변동률") is not None else drv.get(f"구분{n}_단가변동률")
+        if any(abs(x) > 1e-12 for x in _숫자들(spec)):
+            return True
+    return False
+
+
 def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
     """연장 트리거(T1~T4 및 CYC) 정량 규칙과 중요성 기준(T1 연매출 비중 >= 10%)에 따라 추정연수를 자율 판정하고 기각·포괄 사유를 기록한다."""
     meta = bp.get("회사") or {}
@@ -746,7 +781,7 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
         if is_cyc:
             triggers_rejected.append({
                 "코드": "T3",
-                "사유": f"5차년도 성장률({yr5_g*100:.1f}%)이 영구성장률({tv_g*100:.1f}%)을 웃돌지만 경기순환 업종이므로 선형 둔화 구간 대신 업황 변곡과 중립 마진 수렴을 담는 상세추정창으로 처리하고 수렴 구간 연장은 채택하지 않았습니다.",
+                "사유": f"5차년도 성장률({yr5_g*100:.1f}%)이 영구성장률({tv_g*100:.1f}%)을 웃돌지만 경기순환 업종이므로 고성장 선형 둔화 구간(T3)과 성숙기 WACC 수렴 대신 업황 변곡과 중립 마진 수렴을 담는 상세추정창으로 처리했습니다(판가 축이 있는 사이클 회사의 수렴 구간은 사이클 수렴 규칙이 정합니다).",
             })
         else:
             max_t3_fade = min(5, max(2, int(math.ceil(gap_g / 0.012))))
@@ -808,8 +843,26 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
     else:
         eng_detail, eng_fade, eng_code = 5, 0, None
 
+    # 1.3.1 D8(사람 결정 H2 · H5): 경기순환 표지이고 설계도가 판가를 움직인 회사는 상세 창 뒤에 사이클 수렴 구간(사이클수렴연수)을 붙인다.
+    # 어느 트리거가 상세 창을 정했는지와 상관없다. 수렴 열의 이익률은 판단 모형 M-목표마진 이 마지막 상세 값에서 영구 목표까지 직선으로 걷는다.
+    # 창(상세 + 수렴)은 사이클예측창상한 이하. 이 수렴 구간은 연도별 WACC · 영구 βu 수렴을 켜지 않는다(비사이클 T3 수렴 구간은 그대로 켠다)
+    cyc_fade = 0
+    if is_cyc and 판가축설계(bp) and eng_fade == 0:
+        cyc_fade = max(0, min(int(_사이클기본("사이클수렴연수")), int(_사이클기본("사이클예측창상한")) - eng_detail))
+        if cyc_fade > 0:
+            eng_fade = cyc_fade
+            eng_code = eng_code or "CYC"
+            triggers_fired.append({
+                "코드": eng_code,
+                "이름": "경기순환 판가 축 회사의 사이클 수렴 구간",
+                "요구상세연수": eng_detail,
+                "요구수렴연수": cyc_fade,
+                "요구총연수": eng_detail + cyc_fade,
+                "근거": f"경기순환 업종이고 설계도가 판가 경로를 움직여, 상세 {eng_detail}개년 뒤에 마지막 상세 해 이익률에서 장기 목표 이익률까지 걷는 수렴 {cyc_fade}개년(총 {eng_detail + cyc_fade}개년)을 붙였습니다(사이클수렴연수 · 사이클예측창상한). 이 수렴 구간은 할인율을 바꾸지 않습니다.",
+            })
+
     for tr in triggers_fired:
-        if tr["코드"] != eng_code:
+        if tr["코드"] != eng_code and not (cyc_fade and tr.get("요구수렴연수") == cyc_fade):
             triggers_rejected.append({
                 "코드": tr["코드"],
                 "사유": f"동시 검토된 상위 기간창({eng_detail + eng_fade}개년) 안에 포괄되어 통합 반영했습니다.",
@@ -832,10 +885,16 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
         else:
             matched_tr = next((t for t in triggers_fired if t["코드"] == raw_code and t["요구총연수"] == n_detail + n_fade), None)
             rationale_txt = matched_tr["근거"] if matched_tr else f"현금흐름 정상 안착 시점에 맞춰 총 {n_detail + n_fade}개년(상세 {n_detail}년, 수렴 {n_fade}년) 추정창을 채택했습니다."
+            if cyc_fade and n_fade == cyc_fade:
+                앞tr = next((t for t in triggers_fired if t["코드"] == raw_code and t.get("요구수렴연수", 0) == 0 and t["요구총연수"] == n_detail), None)
+                cyc_tr = next((t for t in triggers_fired if t.get("요구수렴연수") == cyc_fade and t["요구총연수"] == n_detail + n_fade), None)
+                rationale_txt = " ".join(x for x in ((앞tr or {}).get("근거"), (cyc_tr or {}).get("근거")) if x) or rationale_txt
 
     total_yrs = n_detail + n_fade
     adder_schema_reason = ("T2" if raw_code == "CYC" else raw_code) if total_yrs > 5 else None
-    use_yearly_wacc = bool(hz_cfg.get("연도별WACC") == "사용") or (n_fade > 0)
+    # 1.3.1 D8 H5: 사이클 수렴 구간(엔진 자동 판정으로 붙인 cyc_fade)은 연도별 WACC 를 켜지 않는다. 그 밖의 수렴 구간(T3 · 평가자 지정)은 그대로 켠다
+    사이클수렴 = bool(cyc_fade) and decision_mode == "엔진자동판정" and n_fade == cyc_fade
+    use_yearly_wacc = bool(hz_cfg.get("연도별WACC") == "사용") or (n_fade > 0 and not 사이클수렴)
 
     return {
         "결정방식": decision_mode,
@@ -846,6 +905,7 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
         "원래트리거코드": raw_code if total_yrs > 5 else None,
         "연장사유코드": adder_schema_reason,
         "연도별WACC사용": use_yearly_wacc,
+        "사이클수렴": 사이클수렴,
         "5차년도가중성장률": yr5_g,
         "트리거채택목록": [t for t in triggers_fired if t["코드"] == raw_code],
         "트리거기각및포괄목록": triggers_rejected,

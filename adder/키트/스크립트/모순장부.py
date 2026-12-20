@@ -81,7 +81,10 @@ except ImportError:                                  # noqa: BLE001
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import 어투  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8")
+try:                                                 # 1.3.1. 표준 출력을 바꿔 둔 곳(시험의 StringIO)에서 가져와도 죽지 않게
+    sys.stdout.reconfigure(encoding="utf-8")
+except AttributeError:
+    pass
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from 스트림병합 import 충돌모으기, _정규  # noqa: E402 — 충돌 모양 정리는 병합과 한 벌로 둔다
 

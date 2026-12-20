@@ -16,6 +16,7 @@ import copy
 import html
 import json
 import math
+import re
 
 시나리오 = ("비관", "기준", "낙관")
 
@@ -66,7 +67,43 @@ def _올림(x: float, 단: float = 0.005) -> float:
     return math.ceil(round(x / 단, 6)) * 단
 
 
-def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사이클통계: dict | None = None, 참고: list | None = None) -> dict:
+def 요구풀기(g: dict, 종가: float, 평단: dict | None = None) -> dict:
+    """「이 종가가 맞으려면」 두 칸 — 레터 표 Ⅳ · 평단 절 · 듀엣 투자자 문서와 같은 엔진 풀이(`평단역산.풀기`).
+    L2 성장이 멈춘 뒤 영업이익률(매출은 기준대로) · L1 매출 연평균 증가율(영구 이익률은 기준에 묶음). 평단 묶음을 주면 그 P 풀이를 그대로 쓴다.
+    → {"L1": 풀이, "L2": 풀이} (값 · 기준 — 0 ~ 1 비율)."""
+    import 평단역산                                          # noqa: PLC0415
+    if 평단 and 평단.get("지렛대", {}).get("P"):
+        return {L: 평단["지렛대"]["P"][L] for L in ("L1", "L2")}
+    return {L: 평단역산.풀기(g, 종가, L) for L in ("L1", "L2")}
+
+
+def 평단묶음(b평: dict | None, 단위: str) -> dict | None:
+    """듀엣 카드 「내 평단이 성립하려면」 의 재료(A 가 있을 때만). 값은 `평단역산.셈` 그대로 — 화면은 새로 셈하지 않는다."""
+    if not b평 or (b평.get("입력") or {}).get("A") is None:
+        return None
+    J = b평["지렛대"]
+    해 = (b평.get("이정표") or {}).get("해") or []
+    첫 = str(해[0]) if 해 else None
+    곡 = next((c for c in b평.get("곡선") or [] if c["놓음"] == "L2" and c["풂"] == "L1"), None)
+    점 = [{"m": round(x["놓은값"] * 100, 2), "P": None if x.get("P") is None else round(x["P"] * 100, 2),
+          "A": None if x.get("A") is None else round(x["A"] * 100, 2)} for x in (곡 or {}).get("줄") or []]
+    퍼 = lambda v: None if v is None else round(v * 100, 1)      # noqa: E731
+    return {
+        "A": b평["입력"]["A"], "P": b평["입력"]["P"], "단위": 단위,
+        "L2": {"A": 퍼(J["A"]["L2"].get("값")), "P": 퍼(J["P"]["L2"].get("값")), "과거": J["A"]["L2"].get("과거")},
+        "L1": {"A": 퍼(J["A"]["L1"].get("값")), "P": 퍼(J["P"]["L1"].get("값")), "집단": J["A"]["L1"].get("집단")},
+        "이정표": None if not 첫 else {"해": 첫, "매출": (b평["이정표"].get("A") or {}).get(첫, {}).get("매출"),
+                                    "이익률": 퍼((b평["이정표"].get("A") or {}).get(첫, {}).get("이익률"))},
+        "곡선": 점, "과거이익률": [round(v * 100, 2) for v in (b평.get("과거") or {}).get("이익률", {}).values()],
+        "시나리오": {s: [퍼(b평["기준"]["L2"][s]), 퍼(b평["기준"]["L1"][s])] for s in 시나리오},
+        "성장투자규칙없음": "성장투자규칙없음" in (b평.get("알림") or []),
+    }
+
+
+def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사이클통계: dict | None = None, 참고: list | None = None,
+          평단: dict | None = None) -> dict:
+    """역산(하네스 프런티어)은 더 읽지 않는다(옛 호출을 위해 인자만 남김) — 「이 종가가 맞으려면」 은 `요구풀기`(엔진 풀이) 하나다.
+    평단 = `평단역산.셈` 묶음(선택). A 가 있으면 「내 평단이 성립하려면」 블록을 싣는다."""
     from 기간축 import 기간축
     ax = 기간축(g)
     실 = [ax.ID[i] for i in ax.실적]
@@ -90,7 +127,7 @@ def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사�
     월 = int(_f((g.get("기간") or {}).get("결산월"), 12)) or 12
     첫열 = ax.열[ax.예측[0]]
     끝말, 첫말, 끝해말 = 해말(끝, 월), 해말("FY%dE" % 첫열.회계연도 if ax.잔여 is not None else 예[0], 월), 해말(예[-1], 월)
-    역산 = 역산 or 하네스.compute_2d_market_breakeven_frontier(g, dcf엔진)
+    요 = 요구풀기(g, 종가, 평단)
 
     매출 = [_f((원.get("62") or {}).get(p)) for p in 실FY]
     영업 = [_f((원.get("66") or {}).get(p)) for p in 실FY]
@@ -98,8 +135,9 @@ def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사�
     실성장 = ((매출[-1] / 매출[0]) ** (1 / (len(매출) - 1)) - 1) * 100 if len(매출) > 1 and 매출[0] > 0 else None
     끝매출, 끝영업 = _f((원.get("62") or {}).get(끝)), _f((원.get("66") or {}).get(끝))     # 마지막 실적 열(누계일 수 있다)
     성장밑매출, 성장햇수 = 하네스.성장밑(g, ax)
-    기준성장, 기준률 = _f(역산.get("기준_매출CAGR_pct")), _f(y.get("영구기간영업이익률")) * 100
-    요구률, 요구성장 = 역산.get("기준가_고정성장시_내재영업이익률_pct"), 역산.get("기준가_고정마진시_내재매출CAGR_pct")
+    기준성장, 기준률 = _f(요["L1"].get("기준")) * 100, _f(y.get("영구기간영업이익률")) * 100
+    요구률 = None if 요["L2"].get("값") is None else _f(요["L2"]["값"]) * 100
+    요구성장 = None if 요["L1"].get("값") is None else _f(요["L1"]["값"]) * 100
 
     # 1) 위치
     종가차 = 값["기준"] / 종가 - 1
@@ -209,7 +247,7 @@ def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사�
 
     최고, 최저 = max(이익률), min(이익률)
     요구문 = []
-    률제목, 성제목 = "매출은 기준대로, 이익률만 다를 때 필요한 장기 이익률", f"이익률은 기준대로, 매출만 다를 때 필요한 성장률({년수:.0f}년 내내)"
+    률제목, 성제목 = "매출은 기준대로, 이익률만 다를 때 필요한 장기 이익률", f"영업이익률은 해마다 기준대로, 매출만 다를 때 필요한 성장률({년수:.0f}년 내내)"
     if 요구률 is not None:
         차 = _f(요구률)
         if 차 > 최고 + 0.05:
@@ -226,12 +264,12 @@ def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사�
         if 다남 is not None and 다남 < 종가:
             요구문.append({"제목": 률제목, "값": "100%로도 부족", "기준": f"기준 시나리오 {기준률:.1f}%", "견줌": "매출이 기준대로만 늘면 매출 전부가 이익이어도 이 종가에 못 미칩니다"})
         else:
-            요구문.append({"제목": 률제목, "값": "찾지 못함", "기준": f"기준 시나리오 {기준률:.1f}%", "견줌": "이익률을 25%p 낮추거나 35%p 높이는 범위에서는 이 종가가 나오지 않습니다"})
+            요구문.append({"제목": 률제목, "값": "찾지 못함", "기준": f"기준 시나리오 {기준률:.1f}%", "견줌": "장기 이익률만 바꿔서는 이 종가가 나오지 않습니다"})
     if 요구성장 is not None:
         요구문.append({"제목": 성제목, "값": f"연 {_f(요구성장):.1f}%", "기준": f"기준 시나리오 연 {기준성장:.1f}%",
                     "견줌": f"최근 {len(실FY) - 1}년 실제 매출 증가율은 연평균 {실성장:.1f}%였습니다" if 실성장 is not None else "비교할 과거 성장률이 없습니다"})
     else:
-        요구문.append({"제목": 성제목, "값": f"연 {기준성장 + 35:.0f}%로도 부족" if 종가 > b0 else "찾지 못함", "기준": f"기준 시나리오 연 {기준성장:.1f}%",
+        요구문.append({"제목": 성제목, "값": "찾지 못함", "기준": f"기준 시나리오 연 {기준성장:.1f}%",
                     "견줌": "성장률만 바꿔서는 이 종가가 나오지 않습니다"})
     이야기 = g.get("Narrative") or {}
     장면 = {s: str(((g.get("시나리오이야기") or {}).get(s) or {}).get("한줄") or "").strip() for s in ("비관", "낙관")}
@@ -246,6 +284,7 @@ def 묶음짓기(g: dict, dcf엔진, 하네스, 역산: dict | None = None, 사�
         "실적": {"성장": None if 실성장 is None else round(실성장, 1), "이익률최저": round(최저, 1), "이익률최고": round(최고, 1), "년": len(실FY)},
         "점검": 점검, "장면": 장면, "반론": str(이야기.get("그러나") or "").strip(), "다음점검": str(이야기.get("다음점검") or "").strip(),
         "영구비중": round(_f(y.get("영구가치비중")) * 100, 1),
+        "평단": 평단묶음(평단, 주단), "금액단위": 금단,
     }
 
 
@@ -336,6 +375,81 @@ B.forEach(b=>{b.onclick=()=>{r=+b.dataset.r;B.forEach(x=>x.setAttribute("aria-pr
 draw();})();"""
 
 
+평단고지 = "평단이 맞는지 틀리는지, 무엇을 해야 하는지를 알려 주는 화면이 아닙니다. 그 가격이 회사에 무엇을 요구하는지를 보입니다."
+
+
+def 평단말검사(글: str) -> list[str]:
+    """평단 블록 글에 든 평단 전용 금지 낱말 · 금지꼴(도달 햇수 · 명령형 권유) · 확률말(`평단역산설정.json`) — 걸린 조각 목록.
+    설정을 못 읽으면 그 자체를 걸린 것으로 낸다(블록을 싣지 않는다)."""
+    import 평단역산                                          # noqa: PLC0415
+    try:
+        return 평단역산.말검사(글)
+    except Exception as e:                                   # noqa: BLE001
+        return ["평단 검사 설정을 읽지 못함(%s)" % e]
+
+
+def _곡선SVG(p: dict) -> str:
+    """가로 영업이익률 · 세로 매출 증가율. 주가 선 · 평단 선(미리 셈한 점만), 회사의 지난 해 이익률 눈금, 세 시나리오 점."""
+    점 = p["곡선"]
+    xs = [x["m"] for x in 점] + p["과거이익률"] + [v[0] for v in p["시나리오"].values() if v[0] is not None]
+    ys = [x[t] for x in 점 for t in ("P", "A") if x[t] is not None] + [v[1] for v in p["시나리오"].values() if v[1] is not None]
+    if len(점) < 2 or not ys:
+        return ""
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys + [0.0]), max(ys)
+    x1, y1 = (x1 if x1 > x0 else x0 + 1), (y1 if y1 > y0 else y0 + 1)
+    W, H, L, B = 520, 260, 44, 30
+    X = lambda v: L + (v - x0) / (x1 - x0) * (W - L - 12)          # noqa: E731
+    Y = lambda v: H - B - (v - y0) / (y1 - y0) * (H - B - 12)      # noqa: E731
+    def 선(t, 색, 이름):
+        q = [(X(x["m"]), Y(x[t])) for x in 점 if x[t] is not None]
+        return "" if len(q) < 2 else f'<polyline fill="none" stroke="{색}" stroke-width="2.5" points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in q)}"><title>{이름}</title></polyline>'
+    눈 = "".join(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{H - B:.1f}" y2="{H - B + 6:.1f}" stroke="var(--txt-2)"><title>지난 해 영업이익률 {v:.1f}%</title></line>' for v in p["과거이익률"])
+    시점 = "".join(f'<circle cx="{X(v[0]):.1f}" cy="{Y(v[1]):.1f}" r="4" fill="var(--txt-2)"><title>{s} 시나리오</title></circle>' for s, v in p["시나리오"].items() if None not in v)
+    return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="성장이 멈춘 뒤 영업이익률(가로)과 필요한 매출 연평균 증가율(세로)" style="width:100%;max-width:560px">'
+            f'<line x1="{L}" x2="{W - 12}" y1="{H - B}" y2="{H - B}" stroke="var(--border)"/><line x1="{L}" x2="{L}" y1="12" y2="{H - B}" stroke="var(--border)"/>'
+            f'<text x="{L}" y="{H - 6}" font-size="11" fill="var(--txt-2)">{x0:.1f}%</text><text x="{W - 12}" y="{H - 6}" font-size="11" fill="var(--txt-2)" text-anchor="end">{x1:.1f}%</text>'
+            f'<text x="{L - 4}" y="{Y(y1) + 4:.1f}" font-size="11" fill="var(--txt-2)" text-anchor="end">{y1:.1f}%</text><text x="{L - 4}" y="{Y(y0) + 4:.1f}" font-size="11" fill="var(--txt-2)" text-anchor="end">{y0:.1f}%</text>'
+            f'{선("P", "#fbbf24", "주가 선")}{선("A", "#6d7bd6", "평단 선")}{눈}{시점}</svg>'
+            '<p class="ss-dim">노란 선은 주가, 파란 선은 입력한 평단이 성립하는 조합입니다. 가로는 성장이 멈춘 뒤 영업이익률, 세로는 필요한 매출 연평균 증가율입니다. '
+            '아래 눈금은 회사의 지난 해 영업이익률, 회색 점은 세 시나리오입니다. 미리 셈한 점만 그렸습니다.</p>')
+
+
+def _평단금액(v, 단위: str) -> str:
+    """백만원은 억 원으로 읽는다(레터 금액 글과 같은 자리). 그 밖은 `금액표기`."""
+    return 금액표기(v / 100.0, "억원") if str(단위).strip() == "백만원" else 금액표기(v, 단위)
+
+
+def 평단블록(b: dict) -> str:
+    """주식 감각 2번 블록 아래 「내 평단이 성립하려면」(A 가 있을 때만). 금지 낱말 · 확률말이 들면 블록을 싣지 않는다."""
+    p = b.get("평단")
+    if not p:
+        return ""
+    e, 주 = html.escape, p["단위"]
+    카 = []
+    if p["L2"]["A"] is not None:
+        과 = p["L2"].get("과거") or {}
+        덧 = f" · 지난 {과['해수']}해 가운데 {과['이상해']}해가 이 수준 이상" if 과.get("해수") else ""
+        카.append(f'<div><div class="ss-dim">성장이 멈춘 뒤 영업이익률</div><div class="ss-big">{p["L2"]["A"]:.1f}%</div>'
+                 f'<div class="ss-dim">주가에 필요한 값 {p["L2"]["P"]:.1f}%{e(덧)}</div></div>' if p["L2"]["P"] is not None else "")
+    if p["L1"]["A"] is not None:
+        집 = p["L1"].get("집단") or {}
+        말 = {"상위": f"100곳 가운데 상위 {집.get('곳')}곳 수준", "하위": f"100곳 가운데 하위 {집.get('곳')}곳 수준",
+              "상위밖": f"100곳 가운데 상위 {집.get('곳')}곳보다도 높은 수준", "하위밖": f"100곳 가운데 하위 {집.get('곳')}곳보다도 낮은 수준"}.get(집.get("쪽"))
+        덧 = f" · 비슷한 크기 회사 {말}" if 말 else ""
+        카.append(f'<div><div class="ss-dim">매출 연평균 증가율(영업이익률은 해마다 기준 그대로)</div><div class="ss-big">연 {p["L1"]["A"]:.1f}%</div>'
+                 f'<div class="ss-dim">주가에 필요한 값 연 {p["L1"]["P"]:.1f}%{e(덧)}</div></div>' if p["L1"]["P"] is not None else "")
+    이 = p.get("이정표") or {}
+    다음 = (f'<p>다음 연간 실적에서 맞춰 볼 숫자: {e(이["해"])}년 매출 {e(_평단금액(이["매출"], b.get("금액단위") or ""))}(영업이익률은 기준 그대로일 때), '
+           f'영업이익률 {이["이익률"]:.1f}%(매출은 기준 그대로일 때). 두 숫자는 서로 다른 길입니다. 발표된 숫자를 이 두 길과 나란히 놓아 봅니다.</p>') if 이.get("매출") is not None and 이.get("이익률") is not None else ""
+    공 = '<p class="ss-dim">이 평가 모델은 더 늘어난 매출에 설비투자를 더 붙이지 않아 매출 증가율의 필요값이 실제보다 작게 나올 수 있습니다.</p>' if p.get("성장투자규칙없음") else ""
+    글 = (f'<div class="ss-block"><h3>내 평단이 성립하려면</h3>'
+          f'<p>입력한 평단 {e(주당표기(p["A"], 주))}이 평가 모델에서 나오려면, 다른 가정은 그대로 두고 아래 가운데 하나가 필요합니다. 둘을 함께 더하는 뜻이 아닙니다.</p>'
+          f'<div class="ss-req">{"".join(카)}</div>{공}{_곡선SVG(p)}{다음}<p class="ss-dim">{평단고지}</p></div>')
+    if 평단말검사(re.sub(r"<[^>]+>", " ", 글)):
+        return ""
+    return 글
+
+
 def 화면(b: dict) -> str:
     """듀엣 보고서 맨 위에 넣는 카드(HTML + 스크립트)."""
     e, 주 = html.escape, b["주당단위"]
@@ -370,6 +484,7 @@ def 화면(b: dict) -> str:
   <div class="ss-block"><h3>2. 이 종가가 맞으려면 무엇이 필요한가</h3>
     <div class="ss-req">{요구}</div>
     <p class="ss-dim">하나만 바꾸고 나머지는 기준 시나리오로 둔 결과입니다. 필요한 값이 실제 기록에서 얼마나 먼지 보고, 그 일이 가능한지 스스로 판단해 보십시오.</p></div>
+  {평단블록(b)}
   <div class="ss-block"><h3>3. 내 생각을 넣으면 얼마가 되는가</h3>
     <div class="ss-ctl">
       <div><label class="ss-lab" for="ssG"><span>매출 성장률(연평균)</span><output id="ssGo"></output></label><input id="ssG" type="range" min="0" max="6" step="1" value="3"></div>

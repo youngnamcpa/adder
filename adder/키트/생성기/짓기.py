@@ -117,6 +117,7 @@ from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.cell_range import MultiCellRange
 from openpyxl.worksheet.formula import ArrayFormula
+from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.properties import PageSetupProperties
@@ -1631,7 +1632,10 @@ def 짓기(명세, 배치, 낼곳, 지도곳=None, 엄격=True, 서식길=None, 
                 if 한.get("메모"):
                     칸.comment = Comment(한["메모"]["글"], 한["메모"].get("쓴이") or "")
                 if 한.get("링크"):
-                    칸.hyperlink = 한["링크"].get("target") or ("#" + (한["링크"].get("location") or ""))
+                    if 한["링크"].get("target"):
+                        칸.hyperlink = 한["링크"]["target"]
+                    else:                        # 내부 링크는 location 으로(문자열 「#…」 은 외부 관계로 저장된다)
+                        칸.hyperlink = Hyperlink(ref=칸.coordinate, location=한["링크"].get("location") or "")
                     지._경고("링크", sid, 자리, "링크의 대상 주소는 옮기지 않는다")
                 본cid = 본열.get(cid, cid)
                 if not 새줄 and 본옛이름 and 본옛열.get(본cid, {}).get("옛") and 본cid in 줄.get("칸", {}) and "옛행" in 줄:

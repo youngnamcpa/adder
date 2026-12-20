@@ -79,6 +79,10 @@ def 브라우저후보():
         if v:
             낸.append(v)
     낸 += list(후보)
+    for k in ("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432"):          # Windows 가 C: 밖에 깔린 경우(설치 폴더 환경변수)
+        뿌 = os.environ.get(k)
+        if 뿌:
+            낸 += [os.path.join(뿌, r"Microsoft\Edge\Application\msedge.exe"), os.path.join(뿌, r"Google\Chrome\Application\chrome.exe")]
     loc = os.environ.get("LOCALAPPDATA")
     if loc:
         낸 += [os.path.join(loc, r"Google\Chrome\Application\chrome.exe"), os.path.join(loc, r"Microsoft\Edge\Application\msedge.exe")]
