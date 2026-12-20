@@ -295,12 +295,23 @@ def _stage_states(g: dict, g_path: str, err_cnt: int) -> dict:
     return 낸
 
 
+def _평단묶음(g: dict, g_path: str):
+    """평단 역산 묶음(`평단역산.셈` — 레터 장부 키 「평:」 와 같은 함수). P = 기준일 종가, A = `_raw/역산_독자.json` 의 평단 줄(없으면 P 만)."""
+    import 평단역산                                          # noqa: PLC0415
+    P = 평단역산.종가(g)
+    if not P or P <= 0:
+        return None
+    자리 = os.path.dirname(os.path.abspath(g_path))
+    return 평단역산.셈(g, {"P": P, "A": 평단역산.평단찾기(자리)}, 자리)
+
+
 def _stock_sense(g: dict, g_path: str):
     """주식 감각 카드 묶음. 종가가 없거나 조작판 격자를 엔진으로 풀지 못하면 카드를 싣지 않는다(지어 채우지 않는다)."""
     if not 온톨로지_하네스 or _num(((g.get("원천") or {}).get("99") or {}).get(list((g.get("원천") or {}).get("62") or {"": 0})[-1])) <= 0:
         return None
     try:
-        return 주식감각.묶음짓기(g, dcf엔진, 온톨로지_하네스, 사이클통계=_cycle_stats(g_path), 참고=_review_notes(g_path))
+        return 주식감각.묶음짓기(g, dcf엔진, 온톨로지_하네스, 사이클통계=_cycle_stats(g_path), 참고=_review_notes(g_path),
+                           평단=_평단묶음(g, g_path))
     except Exception as exc:                                  # noqa: BLE001
         sys.stderr.write(f"[경고] 주식 감각 카드를 싣지 않음: {exc}\n")
         return None
@@ -1511,7 +1522,18 @@ def main():
     ap.add_argument("-o", "--출력", default="다모다란_듀엣리포트.html", help="생성할 단일 HTML 보고서 경로")
     ap.add_argument("--세션", default=None, help="멘토세션 JSON 저장 경로(선택)")
     ap.add_argument("--종가", type=float, default=None, help="비교 기준가(종가) 직접 지정(선택)")
+    ap.add_argument("--평단", type=float, default=None,
+                    help="평균 매입가(선택 · 7단계 「역산해 볼 가격」 과 같은 입력). 받으면 _raw/역산_독자.json 에 종류 평단으로 남기고 「내 평단이 성립하려면」 블록을 싣는다")
     a = ap.parse_args()
+    if a.평단 is not None:
+        if a.평단 <= 0:
+            sys.stderr.write("평단이 0 이하입니다\n")
+            sys.exit(2)
+        import 역산 as _역산                                  # noqa: PLC0415
+        with io.open(a.가정, encoding="utf-8") as f:
+            _g = json.load(f)
+        _역산.쌓기(os.path.join(os.path.dirname(os.path.abspath(a.가정)), "_raw", "역산_독자.json"),
+                  _역산.풀기(_g, a.평단, 종류="평단", 근거="평균 매입가"))
 
     payload, session_obj = build_duet_bundle(a.가정, a.종가)
     html_out = render_html(payload)

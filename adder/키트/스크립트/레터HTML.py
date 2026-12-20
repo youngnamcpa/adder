@@ -17,7 +17,7 @@
     절 머리에 바로가기 이름(「N. …」 → #sN · 「3분 레터」 → #삼분 · 「본편」 · 「부록」)을 달고, 링크만 든 목록은 목차로 꾸민다.
     본문의 「N막」 · 「N절」 · 「부록 X」 · 「3분 레터」 는 그 자리가 문서에 있을 때만 링크로 잇는다. 날짜는 줄 끝에서 쪼개지 않는다.
     `삼분=True` 는 3분 레터만 떼어 낸 파일(휴대폰 폭 · A4 두 쪽 — 참조는 본편 파일로 잇는다)
-외부에서 읽는 것은 Google Fonts 의 글꼴뿐이다(없으면 시스템 글꼴로 선다).
+외부에서 읽는 것은 없다. 글꼴은 레터 옆 「레터글꼴/」 의 키트 글꼴이다(없으면 시스템 글꼴로 선다).
 """
 from __future__ import annotations
 
@@ -40,11 +40,12 @@ import 레터그림  # noqa: E402
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{제목}}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* 레터 v27 7단계 — 화면 시안 3C: 옅은 회색 바탕 위의 흰 종이 · IBM Plex Sans KR(숫자만 든 표 칸은 IBM Plex Mono) · 청색 강조.
+/* 글꼴은 키트에 실은 Noto Sans KR 정적판 두 벌(400 · 700, SIL OFL 1.1)을 레터 옆 「레터글꼴/」 에서 읽는다(1.3.1 L1 카드 4 · 외부 요청 없음).
+   폴더가 없으면 시스템 글꼴로 선다. 레터글꼴/ 은 `레터쪽.py` 가 편다 */
+@font-face{font-family:"ADDER Noto Sans KR";src:url("레터글꼴/NotoSansKR-Regular.ttf") format("truetype");font-weight:100 500;font-style:normal}
+@font-face{font-family:"ADDER Noto Sans KR";src:url("레터글꼴/NotoSansKR-Bold.ttf") format("truetype");font-weight:600 900;font-style:normal}
+/* 레터 v27 7단계. 화면 시안 3C: 옅은 회색 바탕 위의 흰 종이 · 키트 글꼴(숫자만 든 표 칸은 고정폭) · 청색 강조.
    색 하나에 뜻 하나 — 청색: 가정 값 · 지금 보는 자리 · 보라 · 청록: 그림의 계열 · 빨강: 범위 밖 · 회색: 실적 · 회사가 공시한 값 */
 :root{
   --canvas:#F4F4F4; --paper:#FFFFFF; --paper-2:#F4F4F4; --ink:#161616; --ink-2:#393939;
@@ -54,8 +55,8 @@ import 레터그림  # noqa: E402
   --s1:#6929C4; --s1-soft:#E8DAFF; --s2:#009D9A; --ctx:#8D8D8D;
   --shadow:rgba(22,22,22,.18);
   --measure:46rem; --sheet:58.75rem;
-  --sans:"IBM Plex Sans KR","IBM Plex Sans","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
-  --mono:"IBM Plex Mono","IBM Plex Sans KR",ui-monospace,monospace;
+  --sans:"ADDER Noto Sans KR","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"ADDER Noto Sans KR",monospace;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -1025,7 +1026,7 @@ def 쪽꼬리(정보):
     m = re.search(r"평가기준일\s*(\d{4}-\d{2}-\d{2})", 정보.get("머리줄") or "")
     앞 = " · ".join(x for x in (제, ("평가기준일 " + m.group(1)) if m else "") if x)
     내용 = (_css글(앞 + " · ") + " ") if 앞 else ""
-    return ('@media print{@page{@bottom-center{content:%scounter(page) " / " counter(pages); font-family:"IBM Plex Sans KR","Malgun Gothic",sans-serif; '
+    return ('@media print{@page{@bottom-center{content:%scounter(page) " / " counter(pages); font-family:"ADDER Noto Sans KR","Malgun Gothic",sans-serif; '
             'font-size:8pt; color:#6F6F6F}}}' % 내용)
 
 

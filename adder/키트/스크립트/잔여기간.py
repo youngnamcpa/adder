@@ -131,6 +131,27 @@ def 구분원천(s):
     return _매출표()[s - 1][0]
 
 
+def 차감구분(가정):
+    """공시 실적이 모두 0 이하(하나 이상 음수)인 매출 구분 번호 집합(1.3.1 D2). 연결조정 · 부문간 내부거래 차감 줄을 공시 그대로 음수 구분으로
+    받는 길이다. 부호는 공시 실적(13번 원천 86~91)이 정한다. 사람에게 묻지 않는다. 실적이 비었거나 양수 열이 하나라도 있으면 차감 구분이 아니다.
+    차감 구분의 잔여 기간 매출은 0 보다 작아야 맞다(사전컴파일 잔여 멈춤 · 자체검사 ⑮ 가 같은 함수를 쓴다)."""
+    원 = (가정 or {}).get("원천") or {}
+    낸 = set()
+    for s, _경, _량, _가 in 구분들(가정 or {}):
+        벌 = 원.get(str(구분원천(s)))
+        값 = [float(v) for v in (벌.values() if isinstance(벌, dict) else []) if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if 값 and all(v <= 0 for v in 값) and any(v < 0 for v in 값):
+            낸.add(s)
+    return 낸
+
+
+def 잔여부호어긋남(가정, s, v):
+    """구분 s 의 잔여 기간 매출 v 가 부호가 어긋났나. 보통 구분은 0 이하, 차감 구분(`차감구분`)은 0 이상이면 참. v 가 None 이면 거짓."""
+    if v is None:
+        return False
+    return v >= 0 if s in 차감구분(가정) else v <= 0
+
+
 def _재무기준일글(가정):
     """재무기준일 F 글(`기준일.py` — 메타.재무기준일, 없으면 평가기준일). 날짜를 못 풀면 None(옛 길 — 메타.평가기준일 글을 그대로 쓴다)."""
     try:
@@ -518,9 +539,45 @@ def _판매량적기(A, 량, 가, 잔, 시, G):
     return v
 
 
-def _근거덧(a, 량, 잔, 경로, 구분=None):
+def 구분이름(a, s):
+    """구조.매출구분 번호 s 의 이름(레터 게이트 ⑫ 는 「구분 1」 같은 번호식 이름을 막는다). 이름이 없으면 None.
+    「 · 」 는 「, 」 로 바꾼다(근거 셋째 칸을 되돌리기가 「 · 」 로 쪼갠다)."""
+    for x in ((a.get("구조") or {}).get("매출구분") or []):
+        if isinstance(x, dict) and "%s" % x.get("번호") == "%s" % s and ("%s" % (x.get("이름") or "")).strip():
+            return ("%s" % x["이름"]).strip().replace(" · ", ", ")
+    return None
+
+
+def _배식(열, 비):
+    """「열 × 비」 를 분수 꼴 글로(9M26A ÷ 3 × 4 · 1H26A × 2 · 9M26A ÷ 3). 비는 Fraction."""
+    if 비 == 1:
+        return 열
+    if 비.denominator == 1:
+        return "%s × %d" % (열, 비.numerator)
+    if 비.numerator == 1:
+        return "%s ÷ %d" % (열, 비.denominator)
+    return "%s ÷ %d × %d" % (열, 비.denominator, 비.numerator)
+
+
+def 연환산식(사정들, 율들=None):
+    """누계연장 길의 식 글(근거 · 레터에 싣는다). 「누계 연환산(연간 = 9M26A ÷ 3 × 4, 잔여 4Q26E = 9M26A ÷ 3)」.
+    율(g)이 0 아닌 시나리오가 있으면 「× (1 + g)」 를 붙인다. 「 · 」 를 쓰지 않는다(근거 셋째 칸을 되돌리기가 그 글자로 쪼갠다)."""
+    from fractions import Fraction
+    누, 잔 = 사정들["누계"], 사정들["잔여"]
+    nm, rm = int(사정들["누계개월"]), int(사정들["잔여개월"])
+    g = any(abs(float(v or 0)) > 0 for v in (율들 or {}).values())
+    뒤 = " × (1 + g)" if g else ""
+    return "누계 %s(연간 = %s%s, 잔여 %s = %s%s)" % (
+        "연장" if g else "연환산", _배식(누, Fraction(nm + rm, nm)), 뒤, 잔, _배식(누, Fraction(rm, nm)), 뒤)
+
+
+def _근거덧(a, 량, 잔, 경로, 구분=None, 식=None, 도구="잔여기간.py"):
     근 = a.setdefault("근거", {}).setdefault("%d" % 량, [원래근거머리, "", "", ""])
-    덧 = "잔여 기간 열(%s)은 관측.잔여기간(%s%s — 잔여기간.py)으로 환산한 회계연도 전년 대비 율" % (잔, 경로, (", 구분 %d" % 구분) if 구분 else "")   # 「 · 」 금지 — 되돌리기가 그 글자로 쪼갠다
+    # 1.3.1 D1. 구분은 번호가 아니라 이름으로 적는다(이 글이 레터 부록 표에 실린다 · 게이트 ⑫ 번호식 이름 0). 이름이 없으면 구분을 적지 않는다
+    이름 = 구분이름(a, 구분) if 구분 else None
+    덧 = "잔여 기간 열(%s)은 관측.잔여기간(%s%s, %s)으로 환산한 회계연도 전년 대비 율" % (잔, 경로, (", %s" % 이름) if 이름 else "", 도구)   # 「 · 」 금지 — 되돌리기가 그 글자로 쪼갠다
+    if 식:
+        덧 += ", %s" % 식
     if isinstance(근, list):
         while len(근) < 3:
             근.append("")
@@ -528,7 +585,7 @@ def _근거덧(a, 량, 잔, 경로, 구분=None):
             근[2] = ("%s · %s" % (근[2], 덧)).strip(" ·")
 
 
-def 적기(가정, 경로, 값들, 전년동기, 출처, 사정들, 구분지정=None, 전년동기구분=None):
+def 적기(가정, 경로, 값들, 전년동기, 출처, 사정들, 구분지정=None, 전년동기구분=None, 도구="잔여기간.py"):
     """가정 사본에 관측.잔여기간 과 12번 잔여 열(판매량 증가율 = (1 + G) ÷ (1 + 판매단가) − 1)을 적는다 → (새 가정, 환산 {시: G}, 글 목록).
     고치기 전에 환산 전 율을 `원래율` 에 담는다. 스위치가 이미 켜져 있으면(다시 적기) 처음 담은 원래율을 그대로 잇는다.
     구분별 누계 회차(`사정들["구분별누계"]`)는 증가율 구분마다 G_k = (N_k + 잔여_k) ÷ F_k − 1 을 적는다. `구분지정` = {s: (경로, {시: 값})} 이
@@ -592,7 +649,8 @@ def 적기(가정, 경로, 값들, 전년동기, 출처, 사정들, 구분지정
                 G합[시] = (ΣN + Σ잔) / ΣF - 1
         for s, 경, 량, 가 in 증가율구분:
             if s in 구분기록:
-                _근거덧(a, 량, 잔, 구분기록[s]["경로"], s)
+                기 = 구분기록[s]
+                _근거덧(a, 량, 잔, 기["경로"], s, 연환산식(사정들, 기.get("율")) if 기["경로"] == "누계연장" else None, 도구)
         G들 = G합
         for s, 기 in sorted(구분기록.items()):
             글.append("구분 %d — 경로 %s · 전년 동기 %s(%s) · 환산 %s" % (
@@ -612,7 +670,7 @@ def 적기(가정, 경로, 값들, 전년동기, 출처, 사정들, 구분지정
         for s, 경, 량, 가 in 증가율구분:
             for 시, G in G들.items():
                 _판매량적기(A, 량, 가, 잔, 시, G)
-            _근거덧(a, 량, 잔, 경로)
+            _근거덧(a, 량, 잔, 경로, None, 연환산식(사정들, 값들) if 경로 == "누계연장" else None, 도구)
     관 = a.setdefault("관측", {})
     길들 = {v["경로"] for v in 구분기록.values()}
     if 구분기록 and (len(길들) > 1 or (경로 and 길들 != {경로})):
@@ -754,7 +812,21 @@ def 문항(가정, 가정경로=None, R들=None, 기준주당=None):
                            (" [--구분 \"s=경로:율\" …]" if 사정들.get("구분별누계") else "")}}
 
 
-def 답적기(가정경로, 경로, 값들):
+def 끔표지(가정, 누가="도구", 사람근거=None):
+    """스위치 끔(`--경로 연간 --적기`)을 관측.잔여기간 에 남긴다 → 새 가정. 다시 컴파일이 기본 길(누계 연환산)로 되켜지 않게
+    {"경로": "연간", "누가"} 를 적는다(엔진은 읽지 않는다 · `_켜짐` 은 None). 되돌린 원래관측(전년동기누계 등)이 있으면 그 위에 적는다."""
+    a = copy.deepcopy(가정)
+    관 = a.setdefault("관측", {}).get("잔여기간")
+    관 = dict(관) if isinstance(관, dict) else {}
+    관.update({"경로": "연간", "누가": 누가, "시각": datetime.datetime.now().isoformat(timespec="seconds"),
+              "뜻": "스위치 끔 — 잔여 기간 열은 옛 규칙(전년 회계연도 × (1 + 증가율) − 누계). 다시 컴파일도 이 길을 잇는다"})
+    if 사람근거:
+        관["사람근거"] = 사람근거
+    a["관측"]["잔여기간"] = 관
+    return a
+
+
+def 답적기(가정경로, 경로, 값들, 누가="도구", 사람근거=None):
     """멈춤기록(`_raw/멈춤기록.json`)이 있으면 「잔여 기간」 문항의 답을 `답[]` 에 남긴다 — 넘긴 몫 장부가 그 문항을 닫는다(멈춤기록이 없으면 하지 않는다)."""
     p = os.path.join(os.path.dirname(os.path.abspath(가정경로)), "_raw", "멈춤기록.json")
     if not os.path.exists(p):
@@ -765,8 +837,12 @@ def 답적기(가정경로, 경로, 값들):
         return
     if not isinstance(기록, dict):
         return
-    기록.setdefault("답", []).append({"시각": datetime.datetime.now().isoformat(timespec="seconds"), "대상": ["잔여기간"], "누가": "사람(잔여기간.py --적기)",
-                                  "답": "경로 %s · %s" % (경로, " · ".join("%s %s" % kv for kv in sorted(값들.items())))})
+    답 = {"시각": datetime.datetime.now().isoformat(timespec="seconds"), "대상": ["잔여기간"],
+         "누가": "사람(잔여기간.py --적기 --사람)" if 누가 == "사람" else "도구(잔여기간.py --적기)",     # 1.3.1 D1. 도구가 적은 답을 「사람」 으로 적지 않는다
+         "답": "경로 %s · %s" % (경로, " · ".join("%s %s" % kv for kv in sorted(값들.items())))}
+    if 사람근거:
+        답["사람근거"] = 사람근거
+    기록.setdefault("답", []).append(답)
     io.open(p, "w", encoding="utf-8").write(json.dumps(기록, ensure_ascii=False, indent=1))
     print("  멈춤기록에 잔여 기간 문항의 답을 남겼습니다 — %s" % p)
 
@@ -780,7 +856,20 @@ def main():
     ap.add_argument("--구분", action="append", default=None, metavar="s[=경로:율]",
                     help="구분별 누계 회차에서 구분마다 길 · 율 — 「2」(--경로 --율 을 구분 2 에만) · 「2=전년동기:비관=0.1,기준=0.2,낙관=0.3」 · 「3=금액:기준=20000」. 여럿이면 되풀이")
     ap.add_argument("--적기", action="store_true", help="가정 파일에 적는다(없으면 보기만)")
+    ap.add_argument("--사람", action="store_true", help="이 길은 사람이 준 답이다. --근거 _raw/사람답/<파일> 과 함께만. 없으면 도구가 적은 길(누가 「도구」)")
+    ap.add_argument("--근거", default=None, help="--사람 의 사람 답 파일(회차 폴더 _raw/사람답/ 아래 · 넘긴몫.py --사람 과 같은 꼴)")
     a = ap.parse_args()
+    사람근거 = None
+    if a.사람:                                              # 1.3.1 D1. 에이전트가 키트 도구로 적은 길을 「사람」 으로 적지 않는다
+        import 닫힘판정 as _닫                              # noqa: PLC0415
+        if not a.근거:
+            sys.stderr.write("--사람 은 --근거 _raw/사람답/<파일> 과 함께만 쓴다\n")
+            sys.exit(입력오류)
+        사람근거, 까닭 = _닫.사람근거짓기(a.근거, _닫.회차곳(a.가정), ["잔여기간"])
+        if not 사람근거:
+            sys.stderr.write("--사람 을 받지 않았다: %s\n" % 까닭)
+            sys.exit(입력오류)
+    누가 = "사람" if 사람근거 else "도구"
     try:
         가정 = json.load(io.open(a.가정, encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -859,6 +948,7 @@ def main():
             print("  " + x)
         if not 됨:
             sys.exit(발견)
+        새 = 끔표지(새, 누가, 사람근거)
         if 새 != 가정:
             뒤 = 상황(새, a.가정)
             for 시 in 시나리오목록:
@@ -895,10 +985,13 @@ def main():
         print("  → %s 잔여 매출 %s · 회계연도 %.1f%% · 연환산비 %s" % (시, "{:,.0f}".format(d["잔여매출"] or 0), (d["지금율"] or 0) * 100,
                                                        "%.2f" % d["연환산비"] if d["연환산비"] is not None else "-"))
     if a.적기:
+        새["관측"]["잔여기간"]["누가"] = 누가
+        if 사람근거:
+            새["관측"]["잔여기간"]["사람근거"] = 사람근거
         io.open(a.가정, "w", encoding="utf-8").write(json.dumps(새, ensure_ascii=False, indent=1))
-        print("적었습니다 — %s" % a.가정)
+        print("적었습니다 — %s(누가 %s)" % (a.가정, 누가))
         답적기(a.가정, (새.get("관측") or {}).get("잔여기간", {}).get("경로") or a.경로,
-            값들 or {("구분 %d" % k): "%s:%s" % (v[0], v[1]) for k, v in sorted((구분지정 or {}).items())})
+            값들 or {("구분 %d" % k): "%s:%s" % (v[0], v[1]) for k, v in sorted((구분지정 or {}).items())}, 누가, 사람근거)
     else:
         print("보기만 했습니다(--적기 로 적는다)")
     sys.exit(발견 if 남 else 통과)

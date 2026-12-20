@@ -868,7 +868,9 @@ def 범위띠(표들, 제목=""):
     범, ly = _범례([n2 for n2, _a, _b in 띠] + [n2 for n2, _j in 점], 견, lx, W, 견폭=18)
     줄높 = 50
     위 = ly + 42
-    이줄들 = [G._접기폭(r[0], x0 - lx - 10, 크) or [r[0]] for r in 줄들]      # N6 — 접힌 줄을 다 둔다(셋째 줄을 둘째에 이어 붙이면 띠를 덮었다)
+    글왼 = x0 - 6                                              # 값 글 · 띠 끝 글의 왼끝. 이름 칸(접은 줄의 오른끝 x0 - 10)을 덮지 않는다(게이트 ⑬ 라벨 겹침)
+    이줄들 = [G._접기폭(r[0], x0 - lx - 10, 크, 쪼갬=True) or [r[0]] for r in 줄들]   # N6 — 접힌 줄을 다 둔다(셋째 줄을 둘째에 이어 붙이면 띠를 덮었다).
+    #                                         이름 칸보다 긴 한 낱말(「경상연구개발비(인건비·상각」)은 괄호 앞 · 가운뎃점 뒤에서 나눈다(띠 · 점 · 값 글을 덮었다 · 게이트 ⑬)
     높들 = [max(줄높, 14 * len(z) + 22) for z in 이줄들]                     # 이름 줄 수만큼 자리
     ys = [위 + sum(높들[:n]) + (높들[n] - 줄높) / 2.0 for n in range(len(줄들))]
     H = int(위 + sum(높들) - 18)
@@ -906,7 +908,7 @@ def 범위띠(표들, 제목=""):
             if 짝[0][1] == 짝[1][1]:
                 짝 = 짝[:1]
             항 = [(짝[0][0] + _폭(짝[0][1], 12.5) / 2.0, _폭(짝[0][1], 12.5))] + ([(짝[1][0] - _폭(짝[1][1], 12.5) / 2.0, _폭(짝[1][1], 12.5))] if len(짝) > 1 else [])
-            for xx, (_x, g) in zip(G._가로놓기(항, lx, W - 4, 6.0), 짝):
+            for xx, (_x, g) in zip(G._가로놓기(항, 글왼, W - 4, 6.0), 짝):
                 s.append('<text x="%.1f" y="%.1f" class="viz-tick" text-anchor="middle" dominant-baseline="middle" style="font-size:12.5px">%s</text>' % (xx, y + 17, _e(g)))
         놓인 = []
         for n2, v, g in sorted(점값, key=lambda t: -_자리꼴(t[0])[0]):
@@ -919,7 +921,7 @@ def 범위띠(표들, 제목=""):
         고른 = [x for x in 놓인 if x[3] >= 2] or sorted(놓인, key=lambda t: -t[3])[:1]       # 초점 · 대비 점이 없으면 가장 높은 순위의 점 하나에 글
         글들 = sorted([(X(v), re.sub(r"\([^()]*\)", "", g).strip()) for _n2, v, g, _s, _c, _r in 고른], key=lambda t: t[0])
         if 글들:
-            for xx, (_x, g) in zip(G._가로놓기([(x, _폭(g, 크)) for x, g in 글들], lx, W - 4, 6.0), 글들):
+            for xx, (_x, g) in zip(G._가로놓기([(x, _폭(g, 크)) for x, g in 글들], 글왼, W - 4, 6.0), 글들):
                 s.append('<text x="%.1f" y="%.1f" class="viz-tick viz-strong" text-anchor="middle">%s</text>' % (xx, y - 12, _e(g)))
     s.append("</svg>")
     return "".join(s)

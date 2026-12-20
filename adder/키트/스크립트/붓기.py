@@ -96,6 +96,7 @@ import re
 import sys
 
 import openpyxl
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from 종료코드 import 통과, 발견, 입력오류  # noqa: E402
@@ -184,7 +185,13 @@ import 용어 as _용어  # noqa: E402
            "전환증권", "상장지분", "적자부문", "업종성숙", "필요현금", "주식보상", "기타순운전자본구성",
            "운전자본분류", "결제조건", "잔액형매출", "계정분류표", "세액공제구성", "계획조정",
            # ✎ 사전컴파일이 남기는 목표 영업이익률 · 잔여 기간 영업이익률 맞춤 기록(사전컴파일 --다시맞춤 · 자체검사 99 가 읽는다)
-           "목표영업이익률"),
+           "목표영업이익률",
+           # ✎ 사전컴파일이 남기는 시나리오 축 누적 폭 기록(1.3.1 D3 · 판단모형 M-누적폭 기록 카드가 읽는다 · 엔진은 읽지 않는다)
+           "누적폭",
+           # ✎ 사전컴파일이 남기는 설비투자 수준 기록 · 결합 분위 재료(1.3.1 D5 · 판단모형 M-설비수준 · M-결합분위 카드가 읽는다 · 엔진은 읽지 않는다)
+           "설비수준", "결합분위",
+           # ✎ 사전컴파일이 남기는 공시 긴 이력 판가 대리(해마다 매출원가율 · 1.3.1 D8 · 판가 이력 앞 이음과 연 판가 변동 띠가 읽는다 · 엔진은 읽지 않는다)
+           "판가긴이력"),
 }
 # 엔진 스키마(`엔진/스키마.py` 최상위키)가 정본이다. 엔진이 받는 최상위 키는 붓기도 안다(두 목록이 어긋나 알 수 없는 키로 울지 않게)
 try:
@@ -1062,7 +1069,7 @@ def _설계붓기(새가정, 보고):
             except (좌표.좌표오류, KeyError, ValueError, TypeError):
                 목 = 칸 = None
             if 목 is not None and 칸 is not None and not 좌표.병합딸린칸(칸):
-                칸.hyperlink = "#'%s'!%s" % (목.parent.title, 목.coordinate)
+                칸.hyperlink = Hyperlink(ref=칸.coordinate, location="'%s'!%s" % (목.parent.title, 목.coordinate))   # 내부 링크(외부 관계로 저장하지 않는다)
     # 빈 노드 줄의 「항목 N」 이름은 지우지 않는다(줄 이름은 줄 명세가 정하고 대조가 지문으로 본다). 빈 줄은 워크북마감이 접는다.
     # 결합 몫 합계 · 가정 번호 중복 검증 줄은 줄 명세(S17R197 · S17R198)가 짓는다
     if 내["노드수"] is not None:
@@ -1816,8 +1823,8 @@ def 붓기(스캐폴드, 가정경로, 출력, 지문없이=False):
     for _ws in wb.worksheets:
         for _row in _ws.iter_rows():
             for _c_us in (_row if _is_us_gaap else ()):
-                if isinstance(_c_us.value, str) and "지방소득세 포함" in _c_us.value:
-                    _c_us.value = _c_us.value.replace("적용세율 (지방소득세 포함)", "적용 법정 한계세율").replace("(지방소득세 포함)", "(연방·주 법정세율)")
+                if isinstance(_c_us.value, str) and 좌표.미국회계글(_c_us.value) != _c_us.value:   # 바꿈 표는 좌표.미국회계줄글 한 곳. 줄 이름 견줌이 거꾸로 건다
+                    _c_us.value = 좌표.미국회계글(_c_us.value)
             for _cell in _row:                                     # 납품 문체(em-dash 금지). 규칙은 좌표.납품글 한 곳. 대조 · 마감도 그 규칙으로 견준다
                 if isinstance(_cell.value, str) and 좌표.납품글(_cell.value) != _cell.value:
                     _cell.value = 좌표.납품글(_cell.value)
