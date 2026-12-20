@@ -405,9 +405,85 @@ def 독자찾기(경로, 지정=None):
         d = _json.load(io.open(p, encoding="utf-8"))
     except Exception:                                        # noqa: BLE001
         return None
-    목 = [{"주가": _n(x.get("주가")), "날짜": ("%s" % (x.get("날짜") or ""))[:10], "근거": ("%s" % (x.get("근거") or "")).strip()}
+    목 = [dict({"주가": _n(x.get("주가")), "날짜": ("%s" % (x.get("날짜") or ""))[:10], "근거": ("%s" % (x.get("근거") or "")).strip()},
+               **({"종류": "%s" % x["종류"]} if x.get("종류") else {}))
          for x in (d.get("목록") or []) if isinstance(x, dict) and _n(x.get("주가")) and _n(x.get("주가")) > 0]
     return {"목록": 목} if 목 else None
+
+
+def 평단자리(목록):
+    """독자 가격 목록에서 평단(A) 줄의 자리 — 종류 = 평단 인 첫 줄, 없으면 종류 없는 옛 줄 가운데 근거 글에 평단 표지가 든 첫 줄. 없으면 None."""
+    import 평단역산 as _평                                    # noqa: PLC0415
+    목 = list(목록 or [])
+    for k, x in enumerate(목):
+        if ("%s" % (x.get("종류") or "")).strip() == "평단":
+            return k
+    표지 = _평.설정().get("평단표지") or []
+    for k, x in enumerate(목):
+        if not x.get("종류") and any(t in ("%s" % (x.get("근거") or "")) for t in 표지):
+            return k
+    return None
+
+
+def 평단셈(원):
+    """레터 · 게이트의 평단 역산 묶음(`평단역산.셈` — 듀엣과 같은 함수). P = 평가기준일 종가 · A = 독자 가격 목록의 평단 줄.
+    A 가 없으면 None(레터는 평단 절을 싣지 않는다)."""
+    if "_평단" in 원:
+        return 원["_평단"]
+    import 평단역산 as _평                                    # noqa: PLC0415
+    낸 = None
+    목 = ((원.get("독자") or {}).get("목록")) or []
+    k = 평단자리(목)
+    P = _평.종가(원["가정"])
+    if k is not None and P and P > 0:
+        경 = 원.get("경로")
+        자리 = (경 if (경 and os.path.isdir(경)) else (os.path.dirname(os.path.abspath(경)) if 경 else None))
+        낸 = _평.셈(원["가정"], {"P": P, "A": _n(목[k]["주가"])}, 자리)
+        낸["_독자자리"] = k
+    원["_평단"] = 낸
+    return 낸
+
+
+def 평단값(부, 원):
+    """장부 키 평:… — `평단셈` 묶음의 값.
+      평:<P|A>:가격 · 평:<P|A>:<L>:값 · 평:<P|A>:<L>:내재영구영업이익 · 평:기준:<L>:<시> · 평:차:<L> · 평:차:L2영업이익 · 평:차:주주가치 ·
+      평:과거:<L>:<P|A>:<칸> · 평:과거이익률:<해> · 평:집단:<L>:<P|A>:곳 · 평:둘:<j>:<i>:<놓은값|P|A> · 평:이정표:<k>:해 ·
+      평:이정표:<k>:<기준|P|A>:<매출|이익률> · 평:할인율:<Rf|대안하|대안상>"""
+    b = 평단셈(원)
+    if b is None:
+        raise KeyError("평단 묶음 없음")
+    k = 부[0]
+    if k in ("P", "A"):
+        if 부[1] == "가격":
+            return b["입력"][k]
+        return b["지렛대"][k][부[1]].get(부[2])
+    if k == "기준":
+        return b["기준"][부[1]][부[2]]
+    if k == "차":
+        return b["차"].get(부[1])
+    if k == "과거":
+        return ((b["지렛대"][부[2]][부[1]].get("과거")) or {}).get(부[3])
+    if k == "과거이익률":
+        return b["과거"]["이익률"][부[1]]
+    if k == "집단":
+        return ((b["지렛대"][부[2]][부[1]].get("집단")) or {}).get(부[3])
+    if k == "집단정보":                                 # 평:집단정보:<L>:<회사수|창|시작해|끝해> — 「100곳 가운데」 가 무엇의 분포인지
+        줄 = (b.get("집단") or {}).get(부[1]) or {}
+        if 부[2] in ("시작해", "끝해"):
+            끝 = 줄.get("끝해")
+            return float(끝[0 if 부[2] == "시작해" else 1]) if 끝 else None
+        v = 줄.get(부[2])
+        return None if v is None else float(v)
+    if k == "둘":
+        return b["곡선"][int(부[1])]["줄"][int(부[2])].get(부[3])
+    if k == "이정표":
+        y = b["이정표"]["해"][int(부[1])]
+        if 부[2] == "해":
+            return float(y)
+        return ((b["이정표"].get(부[2]) or {}).get(str(y)) or {}).get(부[3])
+    if k == "할인율":
+        return b["할인율"].get(부[1])
+    raise KeyError("모르는 평단 키: %s" % ":".join(부))
 
 
 def 독자셈(원):

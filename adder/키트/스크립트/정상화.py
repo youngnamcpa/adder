@@ -99,6 +99,21 @@ def _앵커(가정경로):
             y, m, r = 앵커읽기.해마진(h)
             if m is not None:
                 낸.append({"해": int(y), "영업이익률": m, "매출": r if _수(r) else None})
+        # 1.3.1 D5 결함 ④: 사업보고서 손익계산서는 전기 · 전전기 값도 싣는다. 받은 해의 보고서가 없는 앞 해는 가장 가까운 뒤 해 보고서의
+        # 전기(frmtrm) · 전전기(bfefrmtrm) 값으로 잇는다(가장 긴 공시 이력. 받은 해의 당기 값이 늘 이긴다)
+        있 = {x["해"] for x in 낸}
+        for 뒤, 칸 in ((1, "frmtrm_amount"), (2, "bfefrmtrm_amount")):
+            for h in sorted(j["해"], key=lambda x: x.get("사업연도") or 0):
+                if not isinstance(h.get("사업연도"), int) or not isinstance(h.get("list"), list):
+                    continue
+                y = h["사업연도"] - 뒤
+                if y in 있:
+                    continue
+                앞 = {"사업연도": y, "list": [dict(it, thstrm_amount=it.get(칸)) for it in h["list"] if isinstance(it, dict)]}
+                _y, m, r = 앵커읽기.해마진(앞)
+                if m is not None:
+                    낸.append({"해": y, "영업이익률": m, "매출": r if _수(r) else None, "비교기": 칸})
+                    있.add(y)
         return sorted(낸, key=lambda x: x["해"]), p
     j, p = 파일찾기("앵커_시계열.json", 가정경로)
     if isinstance(j, dict) and isinstance(j.get("표"), list):
@@ -151,6 +166,13 @@ def 관측시계열(가정, 가정경로=None):
     원 = _원천(가정)
     원천들 = [("관측.대상영업이익률", 키), ("앵커 %s" % os.path.basename(앵곳 or ""), 앵), ("A3 동인원천 운전자본.영업이익률", a3), ("원천 13번 62 · 66", 원)]
     고른 = next(((n, v) for n, v in 원천들 if len(v) >= 해최소), None) or max(원천들, key=lambda x: len(x[1]))
+    # 1.3.1 D5 결함 ④: 같은 회사 · 같은 기준일이면 이력 길이가 회차마다 달라지지 않게 가장 긴 공시 이력을 바탕으로 삼는다.
+    # 관측 키가 먼저 걸리지 않을 때도 앵커 · A3 가운데 회계연도가 더 많은 쪽을 고른다(관측 키가 걸리면 아래에서 잇는다)
+    if 고른[0] != 원천들[0][0]:
+        연해수 = lambda v: len({x["해"] for x in v if x.get("해")})                          # noqa: E731
+        더긴 = max(원천들[1:3], key=lambda x: 연해수(x[1]))
+        if 연해수(더긴[1]) > 연해수(고른[1]):
+            고른 = 더긴
     # 관측 키가 갈래가 받아 둔 긴 시계열보다 회계연도가 적으면 잇는다. 예: 설계도 경로에서 관측 키는 모형 실적 열
     # 네 해(+ 9개월 누계)뿐이고 앵커는 11해였다. 관측 키가 먼저 걸려 정상 이익 · 사이클 판정이 네 해로만 셌다(판단 모형 「관측 0해」 멈춤).
     # 긴 쪽 해를 바탕으로 같은 해는 관측 키 값이 이긴다. 해가 없는 줄(누계 열)은 연간 계열에 넣지 않는다. 구조 단절은 `관측.구조블록시작연도` 로 자른다

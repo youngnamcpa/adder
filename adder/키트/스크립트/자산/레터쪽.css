@@ -1,0 +1,116 @@
+/* 레터 쪽 틀(A4). `레터쪽.py` 가 쪽 HTML 머리에 싣는다.
+   글꼴은 키트에 실은 한 벌(Noto Sans KR 정적판 400 · 700)만 쓴다. 굵기는 400 · 700 둘뿐이다.
+   쪽 크기 · 칸 높이는 여기서만 정한다. 파이썬은 크롬이 잰 높이로 쪽을 나눈다. */
+@page{size:A4;margin:0}
+:root{--ink:#161616;--ink-2:#393939;--muted:#6F6F6F;--rule:#D8DDE1;--rule-2:#A8A8A8;--paper:#fff;--paper-2:#F2F5F7;
+ --쪽색:#164A5C;--쪽연:#E8EFF2;--flag:#DA1E28;--accent:#164A5C;
+ --s1:#164A5C;--s1-soft:#D3E3EA;--s2:#3E8EA8;--ctx:#9AA3A8;--vz-ctx:#9AA3A8;--vz-grid:#E8E8E8;--vz-c2:#3E8EA8;--vz-c4:#9F1853;--vz-c5:#6F6F6F;--vz-c6:#B28600;
+ --viz-1:var(--s1);--viz-2:var(--s2);--viz-grid:var(--vz-grid);--viz-axis:var(--vz-ctx);--viz-muted:var(--muted);--viz-warn:#B7791F;--viz-crit:var(--flag);
+ --band:#E0E0E0;--on-band:#161616;--est:#F4F4F4;--assume:#164A5C;--accent-soft:#E8EFF2;--flag-soft:#FFF1F1;
+ --sans:"ADDER Noto Sans KR";--mono:"ADDER Noto Sans KR"}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#DADDE0;font-family:var(--sans);font-weight:400;color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+b,strong,th,h1,h2,h3,h4{font-weight:700}
+.쪽{width:210mm;height:297mm;background:#fff;position:relative;overflow:hidden;margin:0 auto 6mm;break-after:page;page-break-after:always}
+.쪽:last-of-type{break-after:auto;page-break-after:auto}
+@media print{html,body{background:#fff}.쪽{margin:0}}
+.머리{position:absolute;left:15mm;right:15mm;top:12mm;height:7mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:7.5pt;color:var(--ink-2);border-bottom:.25mm solid var(--ink);padding-bottom:1.2mm;white-space:nowrap;overflow:hidden}
+.머리 b{color:var(--쪽색)}
+.꼬리{position:absolute;left:15mm;right:15mm;bottom:7mm;height:5mm;display:flex;justify-content:space-between;font-size:7pt;color:var(--muted);border-top:.2mm solid var(--rule);padding-top:1mm;white-space:nowrap;overflow:hidden}
+.쪽몸{position:absolute;left:15mm;right:15mm;top:21mm;bottom:14mm;overflow:hidden}
+.쪽몸.세로{display:flex;flex-direction:column}
+.알약{display:inline-block;background:var(--쪽색);color:#fff;border-radius:3mm;padding:.7mm 6mm;font-size:8pt;font-weight:700;letter-spacing:.02em}
+/* 1쪽 */
+.분류{font-size:8.5pt;color:var(--쪽색);font-weight:700;margin-top:6mm;height:5mm;overflow:hidden;white-space:nowrap}
+.제목{font-size:28pt;font-weight:700;color:var(--쪽색);line-height:1.15;height:13.5mm;overflow:hidden;white-space:nowrap}
+.제목 small{font-size:11pt;font-weight:400;color:var(--ink-2);margin-left:3mm}
+.부제{font-size:11pt;font-weight:700;color:var(--ink-2);height:7mm;overflow:hidden;white-space:nowrap;margin-bottom:6mm}
+.날짜줄{font-size:8pt;color:var(--ink-2);height:5mm;overflow:hidden;white-space:nowrap;margin-bottom:5mm}
+.요약{border:.3mm solid var(--rule);border-radius:2mm;padding:3.5mm 5mm 3mm;overflow:hidden;flex:0 1 auto;min-height:0}
+.요약 ul{margin:2.5mm 0 0;padding-left:4.5mm}
+.요약 li{font-size:8.6pt;line-height:1.55;margin:0 0 1.3mm;text-align:justify}
+.요약 li::marker{color:var(--쪽색)}
+.세칸{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin-top:5mm;height:74mm;flex:none}
+.작은칸{border:.3mm solid var(--rule);border-radius:2mm;padding:2.5mm 2.5mm 2mm;overflow:hidden;display:flex;flex-direction:column}
+.작은칸 .알약{align-self:center;padding:.6mm 4mm;font-size:7.5pt;max-width:100%;white-space:nowrap;overflow:hidden}
+.작은칸 .그림자리{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
+.작은칸 svg{width:100%;height:auto;max-height:100%}
+.작은칸 .주{font-size:6.5pt;color:var(--muted);line-height:1.35;height:6mm;overflow:hidden}
+.고지{margin-top:auto;margin-bottom:4mm;font-size:7.2pt;color:var(--ink-2);line-height:1.5;border-top:.2mm solid var(--rule);padding-top:2mm;max-height:16mm;overflow:hidden;flex:none}
+.고지 p{margin:0}
+/* 2쪽 */
+.옆띠바탕{position:absolute;top:0;bottom:0;right:0;width:66mm;background:var(--쪽연)}
+.쪽제목{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:.3mm solid var(--쪽색);padding-bottom:1.5mm;height:13mm;overflow:hidden;flex:none}
+.쪽제목 h1{margin:0;font-size:17pt;color:var(--쪽색);font-weight:700;white-space:nowrap}
+.쪽제목 h1 small{font-size:9pt;color:var(--ink-2);margin-left:2mm;font-weight:400}
+.쪽제목 .오른{font-size:8pt;color:var(--쪽색);font-weight:700;text-align:right}
+.두단{display:grid;grid-template-columns:1fr 51mm;column-gap:8mm;flex:1;min-height:0;margin-top:4mm}
+.본몸{overflow:hidden;min-height:0}
+.띠몸{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:3.5mm}
+.소머리{font-size:9pt;font-weight:700;color:var(--쪽색);margin:0 0 1.2mm}
+.글칸 p{font-size:8.8pt;line-height:1.62;text-align:justify;margin:0 0 3mm}
+.띠칸 h4{font-size:7.8pt;color:var(--쪽색);margin:0 0 1mm;border-bottom:.25mm solid var(--쪽색);padding-bottom:.6mm}
+.띠칸 table.표{font-size:6.6pt}
+.띠칸 table.표 td.r{white-space:normal}
+.띠칸 table.표 td:first-child{word-break:keep-all;overflow-wrap:break-word}
+.차례 table{width:100%;border-collapse:collapse;font-size:6.8pt;line-height:1.35}
+.차례 td{padding:.45mm .4mm;border-bottom:.15mm solid var(--rule);vertical-align:top}
+.차례 td.차번{width:5mm;color:var(--쪽색);font-weight:700}
+.차례 td.차쪽{width:6mm;text-align:right;white-space:nowrap}
+/* 본문 쪽 · 부록 쪽 */
+.흐름{display:block}
+.부띠{height:9mm;display:flex;align-items:center;padding-left:46mm;margin:0 0 1mm;overflow:hidden}
+.절머리{min-height:9mm;display:flex;align-items:center;padding-left:46mm;font-size:10.5pt;font-weight:700;color:var(--ink);margin:0 0 2mm;overflow:hidden}
+.절머리 .번{display:inline-block;flex:none;background:var(--쪽색);color:#fff;font-size:8pt;min-width:5mm;height:5mm;line-height:5mm;text-align:center;margin-right:2mm;border-radius:.6mm;padding:0 .8mm}
+.줄{display:grid;grid-template-columns:40mm 1fr;column-gap:6mm;margin:0 0 3.2mm}
+.줄.넓음{grid-template-columns:1fr}
+.좁은{font-size:7.8pt;line-height:1.45;color:var(--ink-2);min-width:0;overflow-wrap:anywhere}
+.좁은 .이름{font-weight:700;color:var(--ink);display:block;margin-bottom:1mm}
+.좁은 .핵{display:block;font-size:10.5pt;font-weight:700;color:var(--쪽색);line-height:1.25}
+.좁은 .핵말{display:block;font-size:7pt;color:var(--muted);margin-bottom:1.6mm}
+.넓은{min-width:0}
+.넓은 p{font-size:8.8pt;line-height:1.62;text-align:justify;margin:0}
+.넓은 p+p{margin-top:2mm}
+.넓은 ul{margin:0;padding-left:4.5mm;font-size:8.4pt;line-height:1.55}
+.넓은 li{margin:0 0 .8mm}
+.넓은 blockquote{margin:0;padding:1mm 0 1mm 3mm;border-left:.6mm solid var(--rule-2);font-size:8.4pt;line-height:1.55;color:var(--ink-2)}
+.넓은 blockquote p{font-size:8.4pt}
+.넓은 .소머리{margin-bottom:1.5mm}
+.표제목{font-size:7.8pt;font-weight:700;color:var(--ink);border-bottom:.3mm solid var(--ink);padding-bottom:.8mm;margin-bottom:.6mm}
+table.표{width:100%;border-collapse:collapse;font-size:7pt;line-height:1.3;font-variant-numeric:tabular-nums}
+table.표+table.표{margin-top:2mm}
+table.표.고정{table-layout:fixed}
+table.표 th{font-weight:700;color:var(--ink);border-bottom:.25mm solid var(--ink-2);padding:.7mm .8mm;text-align:left;vertical-align:bottom}
+table.표 td{border-bottom:.15mm solid var(--rule);padding:.6mm .8mm;vertical-align:top;overflow-wrap:anywhere}
+table.표 .r{text-align:right;white-space:nowrap;overflow-wrap:normal}
+table.표 tr.합 td{font-weight:700;background:var(--쪽연)}
+table.넓은표{font-size:6.4pt}
+table.넓은표 th,table.넓은표 td{padding:.5mm .55mm}
+.그림칸 .viz{display:block;width:auto;max-width:100%;height:auto;max-height:64mm;margin:1mm auto 0}
+.그림칸.큰 .viz{max-height:150mm}
+.그림칸 .viz-signals,.그림칸 .stat-row,.그림칸 .flow{margin:1mm 0 0}
+.그림제목{font-size:7.8pt;font-weight:700;border-bottom:.3mm solid var(--ink);padding-bottom:.8mm;margin-bottom:.6mm}
+.그림덧{font-size:6.8pt;color:var(--ink-2);line-height:1.4;margin-bottom:1mm}
+.그림알림{font-size:6.8pt;color:var(--muted);margin-top:.6mm}
+.옮김{font-size:7.3pt;color:var(--muted);border-top:.2mm dashed var(--rule-2);padding-top:1.2mm;margin:0 0 3.2mm}
+.빈값{display:inline-block;min-width:8mm;height:3mm;background:var(--flag)}
+/* 끝 쪽 */
+.끝몸{flex:1;min-height:0;overflow:hidden;margin-top:5mm}
+.끝몸 p{font-size:8.4pt;line-height:1.6;text-align:justify;margin:0 0 2mm}
+.끝몸 ul{margin:0 0 2mm;padding-left:4.5mm;font-size:8.2pt;line-height:1.55}
+.끝몸 li{margin-bottom:1mm}
+.끝몸 h3,.끝함께 h3{font-size:9pt;color:var(--쪽색);margin:0 0 1.5mm;border-bottom:.25mm solid var(--쪽색);padding-bottom:.8mm}
+.끝몸 h3+h3{margin-top:0}
+.끝함께{flex:none;margin-top:3mm}
+.끝함께 p{font-size:8.4pt;line-height:1.6;margin:0}
+/* 키트 그림: 글자 테두리 효과를 끈다(PDF 글자 맞대기) */
+.viz text{font-family:var(--sans);fill:var(--ink);stroke:none!important;paint-order:normal!important}
+.viz.작은 .viz-label{font-size:11px}
+.viz.작은 .viz-tick{font-size:10.5px}
+.viz.작은 .작은막대{fill:var(--s1)}
+.viz.작은 .작은막대.실적{fill:var(--vz-ctx)}
+.viz.작은 .작은점{fill:var(--s1);stroke:#fff;stroke-width:2}
+.viz.작은 .작은점.옅은{fill:var(--vz-ctx)}
+.viz.작은 .작은선{stroke:var(--ink);stroke-width:1.5}
+.viz.작은 .작은축{stroke:var(--vz-ctx);stroke-width:1}
+.viz.작은 .작은띠{fill:var(--paper-2)}

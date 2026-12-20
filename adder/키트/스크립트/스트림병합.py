@@ -78,7 +78,10 @@ import os
 import re
 import sys
 
-sys.stdout.reconfigure(encoding="utf-8")
+try:                                                 # 1.3.1. 표준 출력을 바꿔 둔 곳(시험의 StringIO)에서 가져와도 죽지 않게
+    sys.stdout.reconfigure(encoding="utf-8")
+except AttributeError:
+    pass
 
 이름칸 = ("항목", "이름", "공장", "설비", "name", "내용", "지표", "제품", "대상", "시장", "보고서",
        "사이클", "전방", "회사")      # 요건판 3 칸(과거 사이클 · 전방 매출 · 경쟁 위치)의 이름. 회사는 맨 뒤(발화 줄은 내용이 이름)
