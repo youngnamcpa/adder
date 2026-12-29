@@ -1349,11 +1349,14 @@ def 짓기(raw, 기준일, 조회일=None, 평가기준일=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="미국 원천 읽기 — `_raw` → 미국원천.json (네트워크 0)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--재무기준일", dest="기준일", default=None,
-                    help="재무기준일 F YYYY-MM-DD — 기준일 분기 · 직전 · 연차 · 뒤 보고를 이 날로 가른다(옛 이름 --기준일 은 지금 뜻 그대로)")
+                    help="재무기준일 F YYYY-MM-DD — 기준일 분기 · 직전 · 연차 · 뒤 보고를 이 날로 가른다(옛 이름 --기준일 은 지금 뜻 그대로)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--평가기준일", default=None,
                     help="평가기준일 T YYYY-MM-DD: capex 가이던스 공표의 「기준일뒤」 경계((F, T] 공표는 쓴다) · 산출 머리. "
-                         "접수일이 T 뒤인 제출 · companyfacts 사실 · 원문을 뺀다(시점 자료). 없으면 F = T 로 경계만 잡고 거르지 않는다")
+                         "접수일이 T 뒤인 제출 · companyfacts 사실 · 원문을 뺀다(시점 자료). 없으면 F = T 로 경계만 잡고 거르지 않는다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
     ap.add_argument("--raw", default="_raw")
     ap.add_argument("-o", "--출력")

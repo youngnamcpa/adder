@@ -153,7 +153,10 @@ def 명단읽기(a, 캐시):
 
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
-    ap.add_argument("--기준일", default="2026-06-30")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="평가기준일 YYYY-MM-DD(필수 — 기본값을 두지 않는다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--명단", default="1차통과.json")
     ap.add_argument("--tickers", default=None, help="명단 대신 쉼표 구분 티커")
     ap.add_argument("--캐시", default=None, help="_raw/peers 대신(시험용)")

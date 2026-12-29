@@ -882,12 +882,6 @@ def 실행(가정, 가정경로, 인자=None, 설정=None):
     return 결과
 
 
-def 상태공간읽기(가정경로):
-    """가정 곁 `_raw/상태공간.json` → dict 또는 None(매출구분초안 · 거친바퀴가 부른다)."""
-    d, _p = _파일("상태공간.json", 가정경로)
-    return d if isinstance(d, dict) else None
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="상태공간 — 칼만 P·Q 복원(기법 6)")
     ap.add_argument("가정")

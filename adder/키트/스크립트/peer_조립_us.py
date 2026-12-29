@@ -41,7 +41,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEER = os.environ.get("DCF_PEER_CACHE") or os.path.join(ROOT, "_raw", "peers")   # 사슬 `--캐시` 가 환경변수로 닿는다(종전에는 하위 도구가 키트 _raw/peers 에 썼다)
 
-기준일 = "20260630"          # main() 이 --기준일 로 덮는다
+기준일 = None                # main() 이 --기준일(필수)로 정한다 — 기본 날짜를 박지 않는다
 창시작 = ""                  # main() 이 기준일 − 창년(또는 --부터)으로 덮는다 — 이 날 앞의 주는 쓰지 않는다
 
 # 대상회사 주식수 — **회차마다 다르다. 기억으로 적지 않는다.**
@@ -224,8 +224,11 @@ def main():
                     help="표지 iXBRL 주식수 제안(주식수_제안.json)을 주식수_대체 다음 자리로 쓴다 — 유니버스 일괄 [판단]")
     ap.add_argument("--밴드생략", action="store_true",
                     help="해외 동종 경로 ⑤(대상이 다른 시장 — 예: 국내 상장) — 시가총액 밴드를 걸지 않고 대상은 잔차상관 짝으로만(대상 주식수 불요)")
-    ap.add_argument("--재무기준일", default=None, help="재무 자료 기준일 F YYYY-MM-DD — peer_βU_us 에 넘긴다(차입 · 현금 · 장부 값 · 1.1.2 P10)")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", default=None, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYYMMDD (없으면 모듈 기본값)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--재무기준일", default=None, help="재무 자료 기준일 F YYYY-MM-DD — peer_βU_us 에 넘긴다(차입 · 현금 · 장부 값 · 1.1.2 P10)", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYYMMDD(필수)", type=_날짜인자.인자형("ymd"))
     ap.add_argument("--지수", default="_INX", help="시장지수 주봉 키 (_INX 등)")
     ap.add_argument("--밴드", type=float, default=5.0, help="선언한 규모대 배수")
     ap.add_argument("--명단", default="1차통과.json")
@@ -234,8 +237,7 @@ def main():
     a = ap.parse_args()
 
     global 기준일, PEER, ROOT, 창시작
-    if a.기준일:
-        기준일 = a.기준일.replace("-", "")
+    기준일 = a.기준일.replace("-", "")
     창시작 = a.부터.replace("-", "") if a.부터 else "%04d%s" % (int(기준일[:4]) - a.창년, 기준일[4:])
     if a.캐시:
         PEER = os.path.abspath(a.캐시)

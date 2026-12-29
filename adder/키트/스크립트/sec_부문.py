@@ -632,7 +632,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="정기 공시 XBRL 인스턴스의 부문 축 차원 사실 → _raw/부문매출.json(「부문매출/1」)")
     ap.add_argument("--raw", default=os.path.join(ROOT, "_raw"))
     ap.add_argument("-o", "--출력", default=None, help="기본 <raw>/부문매출.json")
-    ap.add_argument("--기준일", default=None, help="이 날 + 7일까지 기간이 끝난 공시만(기본: sec_공시고르기.json 의 기준일)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", default=None, help="이 날 + 7일까지 기간이 끝난 공시만(기본: sec_공시고르기.json 의 기준일)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--최대", type=int, default=4)
     ap.add_argument("--cik", default=None)
     ap.add_argument("--접수번호", action="append", default=[])

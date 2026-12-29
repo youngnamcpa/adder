@@ -1215,61 +1215,6 @@ def 파일지문(경로):
     return None
 
 
-def 파일지문찍기(경로, 지문):
-    """xlsx 파일에 배치 지문을 남긴다 — 사용자 지정 문서 속성 한 조각만 더한다(시트·서식 조각은 바이트 그대로 둔다).
-
-    **짝이 정해지는 자리에서만 부른다**(생성기가 지을 때). 붓기는 부르지 않는다."""
-    import tempfile
-    import zipfile
-    from xml.etree import ElementTree as ET
-    with zipfile.ZipFile(경로) as z:
-        조각 = [(i, z.read(i.filename)) for i in z.infolist()]
-    이름들 = [i.filename for i, _b in 조각]
-    새속성 = ('<Properties xmlns="%s"><property name="%s" fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2">'
-             '<vt:lpwstr xmlns:vt="%s">%s</vt:lpwstr></property></Properties>'
-             % (_속성NS, 지문이름, _값NS, 지문)).encode("utf-8")
-    바꿈 = {}
-    if _사용자속성 in 이름들:
-        ET.register_namespace("", _속성NS)
-        ET.register_namespace("vt", _값NS)
-        뿌리 = ET.fromstring(dict((i.filename, b) for i, b in 조각)[_사용자속성])
-        있던 = [속 for 속 in 뿌리 if 속.get("name") == 지문이름]
-        if 있던:
-            for 값 in 있던[0]:
-                값.text = 지문
-        else:
-            pid = max([int(속.get("pid") or 1) for 속 in 뿌리] + [1]) + 1
-            속 = ET.SubElement(뿌리, "{%s}property" % _속성NS,
-                              {"name": 지문이름, "fmtid": "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}", "pid": "%d" % pid})
-            ET.SubElement(속, "{%s}lpwstr" % _값NS).text = 지문
-        바꿈[_사용자속성] = ET.tostring(뿌리, encoding="utf-8")
-    else:
-        for 이름, 끝, 넣을 in (("[Content_Types].xml", "</Types>", '<Override PartName="/%s" ContentType="%s"/>' % (_사용자속성, _속성종류)),
-                            ("_rels/.rels", "</Relationships>", None)):
-            글 = dict((i.filename, b) for i, b in 조각)[이름].decode("utf-8")
-            if 넣을 is None:
-                쓴 = set(re.findall(r'Id="([^"]+)"', 글))
-                n = 1
-                while "rId%d" % n in 쓴:
-                    n += 1
-                넣을 = '<Relationship Type="%s" Target="%s" Id="rId%d"/>' % (_속성관계, _사용자속성, n)
-            if 끝 not in 글:
-                raise 좌표오류("지문을 못 남겼습니다 — %s 의 꼴을 모릅니다: %s" % (이름, 경로))
-            바꿈[이름] = 글.replace(끝, 넣을 + 끝).encode("utf-8")
-    손, 임시 = tempfile.mkstemp(suffix=".xlsx", dir=os.path.dirname(os.path.abspath(경로)))
-    os.close(손)
-    try:
-        with zipfile.ZipFile(임시, "w", zipfile.ZIP_DEFLATED) as z:
-            for i, b in 조각:
-                z.writestr(i, 바꿈.get(i.filename, b))
-            if _사용자속성 not in 이름들:
-                z.writestr(_사용자속성, 새속성)
-        os.replace(임시, 경로)
-    finally:
-        if os.path.exists(임시):
-            os.remove(임시)
-
-
 class 장(object):
     """openpyxl 시트 한 장을 번호로 만지는 손잡이.
 

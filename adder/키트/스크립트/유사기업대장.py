@@ -36,6 +36,14 @@ ADS 배율·표지·sub 메타는 회사 속성이라 `무기한/` 에 둔다 �
 물러나고(재무 · 주식수 원재료만 쓸모 있음, 시세 · 종가 · 환율은 창판정이 거른다) 「확인 불가(시점)」 를 적는다.
 T 뒤 칸(지금 분기)은 쓰지 않는다. 과거 회차가 지금 분기 원재료를 조용히 쓰던 길을 막는다.
 
+**표본만(1.4.0).** `꺼내기 --표본만` 은 회차 `_raw/peers/핵심표본.json` 의 회사(핵심 · 예비 · 컷통과)와 대상의 파일만 꺼낸다. 통째로 꺼내면
+지난 회차가 뽑은 회사의 파일이 함께 와서 누구를 뽑았는지 드러난다. 핵심표본이 없으면 회사별 파일을 꺼내지 않는다.
+여러 회사가 한 파일에 든 것(주식수 · 전체재무 · 산업분류 표, 종가 사전)은 이번 표본의 줄만 남겨 꺼낸다. 회사로 못 가르는 파일과
+산업분류_전수 표는 안 꺼낸다. 지수 시세 · 환율 · frame_(시장 전체 단면)은 그대로 온다.
+
+**시장 가르기(1.4.0).** `넣기` 는 회사 열쇠로 시장을 갈라 그 시장 칸의 것만 넣는다. 국내 표와 DART 폴더(fs · company · shares)는 kr 에만 둔다.
+해외 동종을 함께 본 회차는 kr 와 us 로 두 번 넣고 두 번 꺼낸다. 환율은 두 칸에 다 둔다(회사 자료가 아니다).
+
 대장 위치: 저장소/데이터/유사기업대장/{시장}/{기준분기}/ 와 {시장}/무기한/
 (이 스크립트가 키트 안에 있으므로 저장소 = 키트의 부모다. `--대장` 으로 바꿀 수 있다 — 시험용.)
 """
@@ -57,7 +65,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 _옛뿌리 = os.path.join(os.path.dirname(키트폴더), "데이터", "유사기업대장")
 # 키트 사본(회사마다의 작업 폴더)에서는 옛 자리(사본 옆 `데이터/`)가 회사 폴더 안이라 쌓인 것이 다음 회사로 안 넘어갔다.
 # 차례: 환경변수 `DCF_유사기업대장` → 옛 자리가 이미 있으면 그대로(저장소) → 공용 캐시 `<공용>/유사기업대장`
-대장뿌리 = (os.environ.get("DCF_유사기업대장")
+import 헤드리스  # noqa: E402 — 1.7 A0-4. ASCII 별칭 DCF_PEER_LEDGER 도 읽는다
+대장뿌리 = (헤드리스.환경("DCF_유사기업대장")
          or (_옛뿌리 if os.path.isdir(_옛뿌리) else
              os.path.join(os.environ.get("DCF_공용캐시") or os.environ.get("DCF_SHARED_CACHE") or os.path.expanduser("~/.dcf캐시"), "유사기업대장")))
 
@@ -67,6 +76,7 @@ _옛뿌리 = os.path.join(os.path.dirname(키트폴더), "데이터", "유사기
 하위캐시 = ("shares", "fs", "company")   # 국내 회차의 회사별 원문 캐시 폴더
 무기한접두 = ("ads_", "표지_", "sub_")
 뿌리파일 = ("주식수.csv", "전체재무_추출.csv", "산업분류_전수.csv", "산업분류.csv")
+회사아닌접두 = ("frame_", "환율_")        # 시장 전체의 자료
 C2뿌리표 = ("주식수.csv", "전체재무_추출.csv", "산업분류.csv")      # 회차에서는 _raw/peers 에 둔다(피어경로.C2표)
 
 
@@ -120,7 +130,69 @@ def 창판정(경로, 기준일):
     return True, ""
 
 
-def _주봉창구(peer, 기준일=None):
+def _열쇠(상):
+    """`_raw/peers` 아래 상대 경로의 회사 열쇠. ("종목" | "고유", 열쇠) | None(회사 하나의 파일이 아니다)."""
+    import 조사축적 as _조                                      # noqa: PLC0415
+    m = re.match(r"^cc_(.+)[.]json$", 상)                       # 조사축적은 cc_ 를 종목풀로 보아 가르지 않는다
+    return ("종목", m.group(1).upper()) if m else _조.회사열쇠("peers/" + 상)
+
+
+def _종목시장(열):
+    """종목 열쇠의 시장. 국내 종목코드는 숫자로 시작하는 여섯 자리다(뒤에 영문이 섞이기도 한다)."""
+    return "kr" if re.match(r"^\d[0-9A-Z]{5}$", 열) else "us"
+
+
+def 파일시장(상):
+    """그 파일이 놓일 시장 칸들. 종가 사전은 여러 시장이 섞여 있어 넣을 때 열쇠마다 가른다."""
+    if 상 in 뿌리파일 or 상.split("/")[0] in 하위캐시:            # 모두 DART 자료다
+        return {"kr"}
+    if 상.startswith(병합접두):
+        return {"kr", "us"}
+    k = _열쇠(상)
+    if k:
+        return {"kr" if k[0] == "고유" else _종목시장(k[1])}
+    return {"kr"} if re.match(r"^[a-z]+_(KOSPI|KOSDAQ|KS|KQ)", 상) else {"us"}      # 지수. frame_ 은 미국 공시의 단면이다
+
+
+def 회차시장(peer):
+    """회차 `_raw/peers` 에 어느 시장의 회사 자료가 있나."""
+    낸 = set()
+    for f in os.listdir(peer):
+        p = os.path.join(peer, f)
+        if f in 하위캐시:
+            낸 |= {"kr"} if os.path.isdir(p) and os.listdir(p) else set()
+        elif f.startswith("종가_"):
+            d = _사전(p)
+            낸 |= {_종목시장(k.upper()) for k in d}
+        elif not f.startswith("환율_") and (f in 뿌리파일 or f.startswith(분기접두 + 무기한접두)):
+            낸 |= 파일시장(f)
+    return 낸
+
+
+def _사전(p):
+    try:
+        d = json.load(io.open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _표본줄만(원, 갈곳, 열쇠들, 고유들):
+    """표에서 이번 표본의 줄만 남겨 쓴다. 회사 칸이 없는 표는 못 가른다. 낸다: 남긴 줄 수(0 이면 안 쓴다)."""
+    import csv                                                 # noqa: PLC0415
+    with io.open(원, encoding="utf-8-sig", newline="") as f:
+        r = csv.DictReader(f)
+        칸, 줄들 = r.fieldnames or [], list(r)
+    남 = [x for x in 줄들 if (x.get("종목코드") or "").strip().upper() in 열쇠들 or (x.get("고유번호") or "").strip().zfill(8) in 고유들]
+    if 남:
+        with io.open(갈곳, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, 칸, extrasaction="ignore")
+            w.writeheader()
+            w.writerows(남)
+    return len(남)
+
+
+def _주봉창구(peer, 기준일=None, 시장=None):
     """주봉 라벨의 **요일**로 창구를 가른다 — 접두(wk_)는 두 창구가 같이 쓴다.
 
     Yahoo 는 월요일 시작 라벨, naver 는 금요일 종료 라벨이다(sec_주봉.py 머리말)."""
@@ -128,6 +200,8 @@ def _주봉창구(peer, 기준일=None):
     for f in os.listdir(peer):
         경로 = os.path.join(peer, f)
         if not os.path.isfile(경로):
+            continue
+        if 시장 and f.startswith(("wk_", "sise_")) and 시장 not in 파일시장(f):
             continue
         if 기준일 and f.startswith(("wk_", "sise_")) and not 창판정(경로, 기준일)[0]:
             continue
@@ -146,15 +220,20 @@ def _주봉창구(peer, 기준일=None):
     return sorted(창구)
 
 
-def _병합사전(원, 갈곳):
-    """{키: 값} 사전 파일은 합친다 — 원 쪽이 새 키를 더하고, 겹치는 키는 원 쪽이 이긴다."""
-    a = json.load(io.open(갈곳, encoding="utf-8"))
+def _병합사전(원, 갈곳, 고름=None):
+    """{키: 값} 사전 파일은 합친다 — 원 쪽이 새 키를 더하고, 겹치는 키는 원 쪽이 이긴다. 고름 = 옮길 키를 가르는 함수(종가 사전). 옮길 것이 없으면 안 쓴다. 낸다: 썼나."""
     b = json.load(io.open(원, encoding="utf-8"))
+    if 고름:
+        b = {k: v for k, v in b.items() if 고름(k.upper())} if isinstance(b, dict) else {}
+        if not b:
+            return False
+    a = json.load(io.open(갈곳, encoding="utf-8")) if os.path.exists(갈곳) else {}
     if isinstance(a, dict) and isinstance(b, dict):
         a.update(b)
         io.open(갈곳, "w", encoding="utf-8").write(json.dumps(a, ensure_ascii=False, indent=1))
     else:
         shutil.copy2(원, 갈곳)
+    return True
 
 
 def 넣기(a):
@@ -182,7 +261,7 @@ def 넣기(a):
     옛기준일 = sorted({x.get("기준일") for x in 전제.get("수집", []) if x.get("기준일")})
     if a.기준일 and 옛기준일 and 옛기준일 != [a.기준일]:
         print("★ 이 칸에는 다른 기준일(%s)의 수집이 이미 있습니다 — 시세 창이 다를 수 있습니다" % ",".join(옛기준일))
-    센 = {"분기": 0, "무기한": 0, "뿌리": 0, "건너뜀": 0, "창밖": 0}
+    센 = {"분기": 0, "무기한": 0, "뿌리": 0, "건너뜀": 0, "창밖": 0, "딴시장": 0}
     창밖 = []
     for f in sorted(os.listdir(peer)):
         원 = os.path.join(peer, f)
@@ -197,6 +276,9 @@ def 넣기(a):
         else:
             센["건너뜀"] += 1
             continue
+        if a.시장 not in 파일시장(f):
+            센["딴시장"] += 1
+            continue
         if a.기준일 and 칸 == "분기":
             됨, 사유 = 창판정(원, a.기준일)
             if not 됨:
@@ -205,6 +287,9 @@ def 넣기(a):
                 continue
             if 사유:
                 print("  %s — %s" % (f, 사유))
+        if f.startswith("종가_"):
+            센[칸] += bool(_병합사전(원, 갈곳, lambda k: _종목시장(k) == a.시장))
+            continue
         if f.startswith(병합접두) and os.path.exists(갈곳):
             _병합사전(원, 갈곳)
             센[칸] += 1
@@ -213,7 +298,7 @@ def 넣기(a):
             continue
         shutil.copy2(원, 갈곳)
         센[칸] += 1
-    for 폴더 in 하위캐시:
+    for 폴더 in 하위캐시 if a.시장 == "kr" else ():
         원폴더 = os.path.join(peer, 폴더)
         if os.path.isdir(원폴더):
             갈폴더 = os.path.join(분기칸, 폴더)
@@ -224,7 +309,7 @@ def 넣기(a):
                 if os.path.isfile(원) and not os.path.exists(갈곳):
                     shutil.copy2(원, 갈곳)
                     센["분기"] += 1
-    for f in 뿌리파일:
+    for f in 뿌리파일 if a.시장 == "kr" else ():
         원 = os.path.join(회차, "_raw", "peers", f)                # C2 표(주식수 · 전체재무 · 산업분류)는 _raw/peers 가 먼저, 옛 판은 뿌리
         if not os.path.exists(원):
             원 = os.path.join(회차, f)
@@ -232,15 +317,17 @@ def 넣기(a):
             shutil.copy2(원, os.path.join(분기칸, f))
             센["뿌리"] += 1
     전제["수집"].append({"회차": os.path.basename(os.path.normpath(회차)), "넣은날": time.strftime("%Y-%m-%d %H:%M"), "기준일": a.기준일,
-                       "주봉창구": _주봉창구(peer, a.기준일), "창밖_건너뜀": len(창밖)})
+                       "주봉창구": _주봉창구(peer, a.기준일, a.시장), "창밖_건너뜀": len(창밖)})
     io.open(전제경로, "w", encoding="utf-8").write(json.dumps(전제, ensure_ascii=False, indent=1))
     print("넣기 완료 — 분기 %d · 무기한 %d · 뿌리표 %d · 대상 밖 %d · 기준일 창 밖 %d → %s"
           % (센["분기"], 센["무기한"], 센["뿌리"], 센["건너뜀"], 센["창밖"], 분기칸))
+    if 센["딴시장"]:
+        print("  다른 시장의 회사라 이 칸에 안 넣은 파일 %d개(--시장 %s 로 따로 넣는다)" % (센["딴시장"], "us" if a.시장 == "kr" else "kr"))
     if 창밖:
         print("  기준일 창 밖이라 안 넣은 파일(다른 회차 잔재로 봄): " + " · ".join(창밖[:30])
               + (" …외 %d" % (len(창밖) - 30) if len(창밖) > 30 else ""))
     print("전제 기록: 기준일 %s · 주봉창구 %s ｜ βU·조립 표는 넣지 않았다 — 꺼낸 회차가 제 세율로 다시 계산한다"
-          % (a.기준일 or "미기재", _주봉창구(peer, a.기준일) or "없음"))
+          % (a.기준일 or "미기재", _주봉창구(peer, a.기준일, a.시장) or "없음"))
     return 센, 창밖
 
 
@@ -292,13 +379,30 @@ def 꺼내기(a):
     peer = os.path.join(대상, "_raw", "peers")
     os.makedirs(peer, exist_ok=True)
     센 = {"분기": 0, "무기한": 0, "뿌리": 0, "이미": 0, "창밖": 0}
-    창밖 = []
+    창밖, 표본밖 = [], 0
+    고를 = None
+    if getattr(a, "표본만", False):
+        import 조사축적 as _조                                  # noqa: PLC0415
+        핵 = _조._읽기(os.path.join(peer, "핵심표본.json")) or {}
+        고를 = _조.회차표본(peer, 핵.get("종목코드") or 핵.get("티커"), [os.path.join(peer, "company"), os.path.join(분기칸, "company")]) or (set(), set(), "")
+
+    def 밖인가(상):
+        """이번 표본의 것이 아니거나 회사로 못 가르는 파일인가."""
+        if not 고를 or 상 in C2뿌리표 or 상.startswith(병합접두 + 회사아닌접두):
+            return False
+        k = _열쇠(상)
+        if k:
+            return k[1] not in 고를[0 if k[0] == "종목" else 1]
+        return not re.match(r"^(sise|vol|wk|day)_", 상)          # 열쇠가 없는 시세는 지수다
     for 칸이름, 칸 in (("분기", 분기칸), ("무기한", 무기한칸)):
         if not os.path.isdir(칸):
             continue
         for f in sorted(os.listdir(칸)):
             원 = os.path.join(칸, f)
             if not os.path.isfile(원) or f == "전제.json":
+                continue
+            if 밖인가(f):
+                표본밖 += 1
                 continue
             if f in 뿌리파일:
                 # C2 표(주식수 · 전체재무 · 산업분류)는 회차 _raw/peers 로, 산업분류_전수 표는 뿌리로(C1 이 뿌리에서 읽는다)
@@ -313,12 +417,22 @@ def 꺼내기(a):
                     센["창밖"] += 1
                     창밖.append("%s(%s)" % (f, 사유))
                     continue
+            if 고를 and f.startswith("종가_"):
+                됨 = _병합사전(원, 갈곳, lambda k: k in 고를[0])
+                센[키] += bool(됨)
+                표본밖 += not 됨
+                continue
             if f.startswith(병합접두) and os.path.exists(갈곳):
                 _병합사전(원, 갈곳)
                 센[키] += 1
                 continue
             if os.path.exists(갈곳):
                 센["이미"] += 1
+                continue
+            if 고를 and f in C2뿌리표:
+                됨 = _표본줄만(원, 갈곳, 고를[0], 고를[1])
+                센[키] += bool(됨)
+                표본밖 += not 됨
                 continue
             shutil.copy2(원, 갈곳)
             센[키] += 1
@@ -330,11 +444,16 @@ def 꺼내기(a):
                 for f2 in os.listdir(원폴더):
                     원2 = os.path.join(원폴더, f2)
                     갈2 = os.path.join(갈폴더, f2)
+                    if 밖인가("%s/%s" % (폴더, f2)):
+                        표본밖 += 1
+                        continue
                     if os.path.isfile(원2) and not os.path.exists(갈2):
                         shutil.copy2(원2, 갈2)
                         센[칸이름] += 1
     print("꺼내기 완료 — 분기 %d · 무기한 %d · 뿌리표 %d · 이미 있어 건너뜀 %d · 기준일 창 밖 %d → %s"
           % (센["분기"], 센["무기한"], 센["뿌리"], 센["이미"], 센["창밖"], 대상))
+    if 표본밖:
+        print("  이번 표본의 회사가 아니라 안 꺼낸 파일 %d개" % 표본밖)
     if 창밖:
         print("  기준일 창 밖이라 안 꺼낸 파일: " + " · ".join(창밖[:30]))
     전제경로 = os.path.join(분기칸, "전제.json")
@@ -378,13 +497,17 @@ def main():
     p1 = sub.add_parser("넣기", allow_abbrev=False)
     p1.add_argument("--회차", required=True, help="회차 폴더 (…/_raw/peers 를 가진)")
     p1.add_argument("--기준분기", default=None, help="예: 2026Q2. 없으면 --기준일 의 분기")
-    p1.add_argument("--시장", required=True, type=str.lower, choices=["kr", "us"])   # 대소문자 무시
-    p1.add_argument("--기준일", default=None, help="YYYY-MM-DD — 주면 기준일 창이 아닌 시세·종가·환율을 거른다")
+    p1.add_argument("--시장", required=True, type=str.lower, choices=["kr", "us"], help="이 시장의 회사 자료만 넣는다")   # 대소문자 무시
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    p1.add_argument("--기준일", default=None, help="YYYY-MM-DD — 주면 기준일 창이 아닌 시세·종가·환율을 거른다", type=_날짜인자.인자형("iso"))
     p2 = sub.add_parser("꺼내기", allow_abbrev=False)
     p2.add_argument("--기준분기", default=None, help="예: 2026Q2. 없으면 --기준일 의 분기. 그 칸이 없으면 T 이하 최근 칸으로 물러나고 T 뒤 칸은 쓰지 않는다")
     p2.add_argument("--시장", required=True, type=str.lower, choices=["kr", "us"])   # 대소문자 무시
     p2.add_argument("--대상폴더", default=키트폴더, help="꺼낼 회차(키트) 폴더 — 기본은 이 키트(문서 예시와 맞춤)")
-    p2.add_argument("--기준일", default=None, help="YYYY-MM-DD — 주면 옛 창을 안 꺼낸다")
+    p2.add_argument("--기준일", default=None, help="YYYY-MM-DD — 주면 옛 창을 안 꺼낸다", type=_날짜인자.인자형("iso"))
+    p2.add_argument("--표본만", action="store_true", help="회차 핵심표본.json 의 회사와 대상의 파일과 줄만 꺼낸다")
     sub.add_parser("목록", allow_abbrev=False)
     a = ap.parse_args()
     if a.대장:

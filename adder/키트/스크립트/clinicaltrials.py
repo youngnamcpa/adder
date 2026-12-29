@@ -68,7 +68,10 @@ def 받기(스폰서, 기준일):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="ClinicalTrials.gov — 스폰서의 임상 파이프라인(단계 × 상태)")
     ap.add_argument("--스폰서", required=True, help="주관 스폰서 이름(영문 — 등록된 표기)")
-    ap.add_argument("--기준일", default=datetime.date.today().isoformat(), help="평가기준일 — 그 뒤에 시작한 건은 세지 않는다")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", default=datetime.date.today().isoformat(), help="평가기준일 — 그 뒤에 시작한 건은 세지 않는다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--낼", help="산출 경로(기본: ./_raw/파이프라인.json)")
     a = ap.parse_args()
     건들, 총 = 받기(a.스폰서, a.기준일)

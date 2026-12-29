@@ -32,6 +32,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from 기준일인자 import 기준일글 as _기준일글          # noqa: E402  기준일 공통 파서
+
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEER = os.environ.get("DCF_PEER_CACHE") or os.path.join(ROOT, "_raw", "peers")   # 사슬 `--캐시` 가 환경변수로 닿는다(종전에는 하위 도구가 키트 _raw/peers 에 썼다)
@@ -126,7 +129,8 @@ def concept(cik, tax, tag):
 
 
 def 고르기(j, 기준일, 시점형):
-    """평가기준일 이전(포함) 중 가장 최근 값. 기간형은 duration 이 300일 이상인 것(연간)."""
+    """평가기준일 이전(포함) 중 가장 최근 값. 기간형은 duration 이 300일 이상인 것(연간). 기준일은 YYYY-MM-DD · YYYYMMDD 어느 꼴이든 받는다."""
+    기준일 = _기준일글(기준일)                                # end · filed(YYYY-MM-DD)와 글로 맞대므로 꼴을 먼저 맞춘다
     best = None
     for u, arr in j.get("units", {}).items():
         if u not in ("USD",):
@@ -159,6 +163,7 @@ def 고르기(j, 기준일, 시점형):
 def 한곳(t, 기준일):
     """한 회사의 개념 보충 → 화면 줄 목록(스레드가 나란히 돈다 — 캐시 파일은 회사마다 따로라 겹치지 않는다)."""
     global 캐시
+    기준일 = _기준일글(기준일)
     줄 = []
     p = os.path.join(PEER, "cc_%s.json" % t)
     if os.path.exists(p):
@@ -222,11 +227,14 @@ def 한곳(t, 기준일):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--tickers", required=True)
-    ap.add_argument("--기준일", default="2026-06-30")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="평가기준일 YYYY-MM-DD(필수 — 기본값을 두지 않는다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--병렬", type=int, default=8, help="회사를 나란히 돌리는 스레드 수(기본 8 — SEC 10요청/초 안의 공용 간격 0.11초)")
     ap.add_argument("--네트워크만", action="store_true", help="공용 캐시 companyfacts 를 쓰지 않는다(종전 동작)")
     a = ap.parse_args()
-    시점모드[0] = a.기준일 < __import__("datetime").date.today().isoformat()
+    시점모드[0] = _기준일글(a.기준일) < __import__("datetime").date.today().isoformat()
     if 시점모드[0]:
         print("  시점 모드: 기준일 %s 이 오늘보다 앞: 접수일이 기준일 뒤인 사실을 쓰지 않는다" % a.기준일)
     if not a.네트워크만:

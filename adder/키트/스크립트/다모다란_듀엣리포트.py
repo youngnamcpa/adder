@@ -194,7 +194,6 @@ def _build_ontology_panel(g_path: str, g: dict, R_base: dict) -> dict:
             hz_cls = {
                 "상세추정연수": n_det, "수렴연수": n_fd, "총예측연수": tot_y,
                 "연장여부": tot_y > 5, "연장사유코드": p_blk.get("연장사유"),
-                "연도별WACC사용": (((g.get("구조") or {}).get("할인") or {}).get("연도별WACC") == "사용"),
                 "판정근거": "사업 사이클 완결 기준 추정창",
             }
             sh5 = 온톨로지_하네스.compute_5yr_shadow_pps(g, dcf엔진)
@@ -228,7 +227,6 @@ def _build_ontology_panel(g_path: str, g: dict, R_base: dict) -> dict:
         "pps_5yr_unextended": round(pps_5y, 2),
         "pps_extended": round(pps_ext, 2),
         "ext_diff_pct": ext_diff_pct,
-        "yearly_wacc": (((g.get("구조") or {}).get("할인") or {}).get("연도별WACC") == "사용"),
         "streams": streams,
         "p_last": p_last,
         "f_last": f_last,
@@ -1452,7 +1450,7 @@ def render_html(payload: dict) -> str:
     const OP = D.ontology_panel || {{}};
     const nDet = OP.n_detail || 5, nFd = OP.n_fade || 0, totY = OP.total_years || 5;
     document.getElementById("ontBadgeNote").textContent = `${{OP.archetype || "표준 원형"}} · ${{OP.moat_tier || ""}}`;
-    let hzHtml = `<strong>[${{totY}}개년 추정창 · 상세 ${{nDet}}년${{nFd > 0 ? " + 수렴 " + nFd + "년" : ""}}${{OP.yearly_wacc ? " · 연도별 WACC 수렴" : ""}}]</strong> ${{OP.horizon_rationale || ""}}`;
+    let hzHtml = `<strong>[${{totY}}개년 추정창 · 상세 ${{nDet}}년${{nFd > 0 ? " + 수렴 " + nFd + "년" : ""}}]</strong> ${{OP.horizon_rationale || ""}}`;
     if (totY > 5 && OP.pps_5yr_unextended > 0) {{
       const sgn = OP.ext_diff_pct >= 0 ? "+" : "";
       hzHtml += `<br/><span>5년 미연장 대조가(A-249): ${{fmtPps(OP.pps_5yr_unextended)}}${{D.unit_pps}} / ${{totY}}년 연장 적용가(A-250): ${{fmtPps(OP.pps_extended)}}${{D.unit_pps}} (${{sgn}}${{OP.ext_diff_pct}}%)</span>`;

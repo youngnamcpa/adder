@@ -889,7 +889,10 @@ def main(argv=None):
     sp = ap.add_subparsers(dest="명령")
     p = sp.add_parser("받기", allow_abbrev=False)
     p.add_argument("--회사", required=True, help="고유번호(8자리)")
-    p.add_argument("--기준일", required=True)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    p.add_argument("--기준일", required=True, type=_날짜인자.인자형("iso"))
     p.add_argument("--raw")
     p.add_argument("--해수", type=int, default=기본해수)
     p.add_argument("--종속없이", action="store_true")
@@ -898,8 +901,8 @@ def main(argv=None):
     p.add_argument("--목록재사용", action="store_true", help="같은 기준일 목록 파일이 있으면 목록을 다시 부르지 않고 남은 원문만 받는다")
     p.add_argument("--조회일")
     p = sp.add_parser("짓기", allow_abbrev=False)
-    p.add_argument("--기준일", required=True, help="평가기준일 T(정보 경계)")
-    p.add_argument("--재무기준일", default=None, help="재무기준일 F(날짜 둘 — 주면 (F, T] 공시에 `기준일사이` · 없으면 지금과 같다)")
+    p.add_argument("--기준일", required=True, help="평가기준일 T(정보 경계)", type=_날짜인자.인자형("iso"))
+    p.add_argument("--재무기준일", default=None, help="재무기준일 F(날짜 둘 — 주면 (F, T] 공시에 `기준일사이` · 없으면 지금과 같다)", type=_날짜인자.인자형("iso"))
     p.add_argument("--raw", default="_raw")
     p.add_argument("--조회일")
     p.add_argument("-o", "--출력")

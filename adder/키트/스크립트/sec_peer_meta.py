@@ -147,8 +147,11 @@ def meta(tic, rev, 시점=False):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--tickers", required=True)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--평가기준일", dest="기준일", default=None,
-                    help="평가기준일 T YYYY-MM-DD: 접수일표 · 상장추정 칸이 없는 캐시를 다시 받고 T 에 상장 전인 회사를 적는다(없으면 옛 동작)")
+                    help="평가기준일 T YYYY-MM-DD: 접수일표 · 상장추정 칸이 없는 캐시를 다시 받고 T 에 상장 전인 회사를 적는다(없으면 옛 동작)", type=_날짜인자.인자형("iso"))
     a = ap.parse_args()
     상장전, 옛판 = [], []
     rev = 티커표()

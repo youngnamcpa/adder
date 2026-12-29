@@ -231,18 +231,6 @@ def 슬롯들(a, 폴더):
 
 
 # ══ 표 읽기 ═══════════════════════════════════════════════════════════════
-def _칸금비(c):
-    """칸 글 → (금액, 비율%) — 「92,751(78.9%)」 · 「151,694( 98.4%)」 · 「21,050」 · 「8.9%」."""
-    c = (c or "").strip()
-    m = _금비.search(c.replace(" ", ""))
-    if m:
-        return G.수(m.group(1)), float(m.group(2))
-    if c.endswith("%"):
-        v = G.수(c)
-        return None, v
-    return G.수(c), None
-
-
 def _매출표인가(표):
     """주요 제품 절의 매출 비중 표 — 열 이름에 매출 · 비율 · 비중 · 금액이 있거나, 「주요 제품」 절 표이고 칸이 「금액(비율%)」 꼴이다
     (열 이름이 기간뿐인 꼴). 가격 변동표 · 원재료 · 생산 표는 아니다."""
@@ -903,7 +891,10 @@ def 종목고르기(a, 폴더):
 def main():
     ap = argparse.ArgumentParser(description="C1 같은 사업 확인, 사업보고서 주요 제품 매출 · 대상 슬롯 합 순도, --접점 입력", allow_abbrev=False)
     ap.add_argument("--폴더", default=None, help="회차 키트 폴더(기본 스크립트의 부모)")
-    ap.add_argument("--기준일", required=True)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, type=_날짜인자.인자형("iso"))
     ap.add_argument("--종목", default="", help="종목코드(쉼표). 없으면 --후보 의 접점확인대상 · 미확인 핵심 · 예비 · 내린 후보")
     ap.add_argument("--후보", default="", help="핵심표본_초안.json(종목 · 슬롯들을 읽는다)")
     ap.add_argument("--선언", default="", help="C1_선언.json(슬롯배분 — --슬롯 · --후보 슬롯들이 없을 때)")

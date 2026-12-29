@@ -168,15 +168,19 @@ def 시장변동(가정, R, 자리, 설=None, 종가=None):
     VF = (기주 / 이) if 기주 is not None and 이 else None
     주 = _csv줄(os.path.join(자리, "레터_주가.csv")) or {}
     Fd, F종 = _그날앞(주.get("줄"), F)
+    F출처 = 주.get("출처")
+    if F종 is None:                                          # 1.4.0. 레터_주가.csv 가 없어도 본선이 받은 대상 일봉에 그날 종가가 있다(평가기준일 종가와 같은 원천)
+        일 = _기.거래일종가(자리, 가정, F) or {}
+        Fd, F종, F출처 = 일.get("날짜"), 일.get("종가"), 일.get("출처") or F출처
     Td, T종 = _그날앞(주.get("줄"), T)
     if _n(종가) is not None:
         T종 = _n(종가)
     out.update({"F주당": VF, "T주당": 기주, "F종가": F종, "F종가일": Fd, "T종가": T종, "이월계수": 이,
-                "F갭": _ln(F종, VF), "T갭": _ln(T종, 기주), "주가로그": _ln(T종, F종), "주가출처": 주.get("출처")})
+                "F갭": _ln(F종, VF), "T갭": _ln(T종, 기주), "주가로그": _ln(T종, F종), "주가출처": F출처})
     if out["F갭"] is not None and out["T갭"] is not None:
         out["갭변동"] = out["T갭"] - out["F갭"]
     if F종 is None:
-        out["경보"].append("재무 자료 기준일 종가를 못 읽었다(레터_주가.csv 가 없거나 그 날 앞 거래일이 없다) — F 갭을 셈하지 않았다")
+        out["경보"].append("재무 자료 기준일 종가를 못 읽었다(레터_주가.csv 와 받아 둔 대상 일봉에 그 날 앞 거래일이 없다) — F 갭을 셈하지 않았다")
     관 = 관할(가정)
     지설 = (s.get("지수") or {}).get(관) or {}
     out["지수이름"] = 지설.get("이름")
@@ -192,11 +196,12 @@ def 시장변동(가정, R, 자리, 설=None, 종가=None):
         out["경보"].append("대표 지수(%s) 일봉을 못 읽었다 — `python 스크립트/갭해석.py 지수받기 <가정>` 이 회차 폴더에 %s 를 쓴다"
                          % (지설.get("이름") or 관, s.get("파일") or "레터_지수.csv"))
     if out.get("지수로그") is not None and abs(out["지수로그"]) > out["문턱로그"]:
-        근 = json.dumps(가정.get("WACC근거") or {}, ensure_ascii=False)
-        out["T판표지"] = T in 근
+        out["자료날짜"] = _기.할인율자료날짜(가정, int(s.get("자료날짜허용일") or 7))
+        out["T판표지"] = bool(out["자료날짜"]) and all(x["같음"] for x in out["자료날짜"])      # 1.4.0. 근거 줄마다 평가기준일이 찍혀 있어 늘 참이던 것을 자료의 날짜로 가른다
         out["경보"].append("재무 자료 기준일과 평가기준일 사이 %s 지수가 로그 %+.1f%% 움직였다(문턱 ±%.0f%%) — T 시장 자료(내재 ERP · CRP · 국채)를 "
                          "평가기준일 판으로 다시 받았는지 본다%s" % (out.get("지수이름") or "대표", 100 * out["지수로그"], 100 * out["문턱로그"],
-                                                         "" if out["T판표지"] else " — WACC 근거에 평가기준일(%s) 표지가 없다" % T))
+                                                         "" if out["T판표지"] else " — 평가기준일(%s) 자료가 아닌 것: %s" % (T, " · ".join(
+                                                             "%s(%s)" % (x["이름"], x["날짜"] or "날짜 모름") for x in out["자료날짜"] if not x["같음"]) or "근거 없음")))
     return out
 
 
@@ -631,6 +636,8 @@ def 이름표대조(가정, R들, 설=None):
                         continue
                     if re.search(r"[가-힣]만(?:\s|$)", 뒤[:자리]):    # 「정체 속도로만 늘어」 — 보조사 「만」 이 방향을 한정한다(기준보다 덜 느는 것도 「늘어」) — 판정하지 않는다
                         continue
+                    if re.match(r"[가-힣]{0,3}?(?:지만|으나|(?<=[늘르리하되])나(?=[\s,])|더라도|[어아]도|는데)(?=[\s,])", 글[m.end() + 자리 + len(말):]):
+                        continue                              # 1.4.0. 「판매량은 해마다 늘지만 단가 하락을 메우지 못한다」 의 앞 절은 물러서는 말이다. 이야기의 방향은 뒤 절이 정한다
                     꼬 = 뒤[자리 + len(말): 자리 + len(말) + 5]
                     if any(x in 꼬 for x in ("않", "못", "없")):  # 「늘지 않고」 · 「오르지 못하고」 — 부정이면 방향을 뒤집는다
                         부호 = -부호
@@ -655,7 +662,9 @@ def 이름표대조(가정, R들, 설=None):
                     낸.append({"쪽": 쪽, "종류": "방향", "글": _어절끝까지(글, m.start(), m.end() + 자리 + len(말)), "주체": 주체, "기대": 기대,
                               "잣대": 잣대, "시나리오값": v, "기준값": b0, "판정": 판})
                     break
-    # 같은 쪽 · 같은 주체는 한 번만
+    # 같은 쪽 · 같은 주체는 한 번만. 한 줄거리에 맞는 방향과 어긋난 방향이 함께 있으면 한 조각만 보고 반대라고 하지 않는다(1.4.0)
+    맞음 = {(x["쪽"], x.get("주체")) for x in 낸 if x["종류"] == "방향" and x["판정"] == "같음"}
+    낸 = [x for x in 낸 if x["종류"] != "방향" or x["판정"] == "같음" or (x["쪽"], x.get("주체")) not in 맞음]
     본, 낸2 = set(), []
     for x in 낸:
         k = (x["쪽"], x["종류"], x.get("주체") or x.get("글"))
@@ -1088,6 +1097,16 @@ def _결산월(가정):
         return 12
 
 
+def _단기금융인가(아이디, 이름):
+    """유동자산의 단기금융상품 줄인가. 표준 계정(단기예금 · 기타유동금융자산 · 유동 공정가치 금융자산)이거나 이름이 단기금융상품 · 단기투자 · 유동 금융자산이다.
+    매출채권 · 비유동 금융자산은 넣지 않는다."""
+    아, 이 = 아이디 or "", re.sub(r"\s+", "", 이름 or "")
+    if "oncurrent" in 아 or "비유동" in 이 or "채권" in 이 or "부채" in 이:
+        return False
+    return ("ShortTermDeposits" in 아 or "ShorttermDeposits" in 아 or 아.endswith("OtherCurrentFinancialAssets")
+            or 아.startswith("ifrs-full_CurrentFinancialAssets") or bool(re.search(r"단기금융(상품|자산)|단기투자|유동금융자산|단기예금", 이)))
+
+
 def _국내이익(자리):
     """`_raw/dart_앵커시계열.json`(사업보고서 연결 · 사업연도별 전체 재무제표) → {해: {EPS, 순이익, 영업이익, 차입, 현금}}. 당기 칸과 가장 이른 해의 전기 칸."""
     p = os.path.join(자리, "_raw", "dart_앵커시계열.json")
@@ -1123,7 +1142,7 @@ def _국내이익(자리):
                     if "차입금" in n or n.endswith("사채") or "리스부채" in n:
                         c["차입"] += v
                         c["차입본"] = True
-                    elif i == "ifrs-full_CashAndCashEquivalents" or "ShortTermDeposits" in i or "ShorttermDeposits" in i:
+                    elif i == "ifrs-full_CashAndCashEquivalents" or _단기금융인가(i, n):
                         c["현금"] += v
     return 낸
 
@@ -1178,7 +1197,7 @@ def 배수띠받기(가정, 자리, 설=None):
     """⑩ 재료 — 회사 자신의 과거 연말 배수(주가수익비율 · 기업가치 대 영업이익). 월봉 종가(국내 플랫폼사 · 미국 야후 창구)와 공시 이익
     (국내 `dart_앵커시계열.json` 사업보고서 · 미국 `companyfacts.json` 10-K)을 맞대 `_raw/자기배수.json` 을 쓴다. 네트워크(작은 호출 한 번).
     결산월 종가 ÷ 그 해 기본 주당이익. 주식 수(지배 순이익 ÷ 주당이익)가 마지막 해와 설정 「주식수변화허용」 밖이면 분할 · 병합이 섞인 해라 뺀다.
-    EV ≈ 시가총액 + 차입금 · 사채 · 리스부채 − 현금 · 단기금융상품(국내만 · 근사). → (경로, 해 수)."""
+    EV ≈ 시가총액 + 차입금 · 사채 · 리스부채 − 현금 · 단기금융상품(국내만 · 근사 · `_단기금융인가`). → (경로, 해 수)."""
     import 기준일 as _기                                    # noqa: PLC0415
     설 = 설 or 설정()
     s = 설.get("자기배수") or {}
@@ -1445,6 +1464,9 @@ def 베타서열(가정, R, 고=None):
             d = json.load(io.open(고["경로"], encoding="utf-8"))
             b = d.get("본값") or {}
             축 = b.get("축소") if isinstance(b.get("축소"), dict) else ((b.get("세겹") or {}).get("축소규칙"))
+            순 = b.get("순서") if isinstance(b.get("순서"), dict) else {}
+            if "보강" in 순 and _n(순.get("값")) is not None:      # 새 차례(동종 먼저 · 보강)로 정한 값이 있으면 그 값의 서열을 본다
+                축 = {"적용": True, "사후": 순["값"]}
         except (OSError, ValueError):
             축 = None
     if not isinstance(축, dict) or not 축.get("적용") or _n(축.get("사후")) is None:

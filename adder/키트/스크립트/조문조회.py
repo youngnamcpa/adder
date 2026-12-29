@@ -123,7 +123,10 @@ def main():
     q.add_argument("법령명")
     q.add_argument("조", type=int)
     q.add_argument("--가지", type=int, default=0, help="조의 가지 번호(제103조의20 → 20)")
-    q.add_argument("--기준일", default=None, help="YYYY-MM-DD — 그날 시행 중이고 그날까지 공포된 판")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    q.add_argument("--기준일", default=None, help="YYYY-MM-DD — 그날 시행 중이고 그날까지 공포된 판", type=_날짜인자.인자형("iso"))
     q.add_argument("--캐시", default=None, help="캐시 폴더(예: _raw) — 조회 결과를 남기고, OC 가 없으면 여기서만 읽는다")
     a = ap.parse_args()
     d = 조회(a.법령명, a.조, a.가지, a.기준일, a.캐시)

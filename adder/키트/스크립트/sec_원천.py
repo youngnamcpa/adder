@@ -1444,10 +1444,13 @@ def _직전(기준일, 결산월, 반기):
 
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--재무기준일", dest="기준일", default=None,
                     help="재무기준일 F YYYY-MM-DD(예: 2026-06-30) — 잔액 열 · 흐름 기간이 서는 날(평가기준일 전에 제출된 마지막 정기 보고의 "
-                         "기간 끝 · 옛 이름 --기준일 은 지금 뜻 그대로)")
-    ap.add_argument("--평가기준일", default=None, help="평가기준일 T YYYY-MM-DD: 산출 머리에 적고, 접수일(filed)이 T 뒤인 companyfacts 사실을 빼고 조립한다(시점 자료 · 없으면 옛 동작)")
+                         "기간 끝 · 옛 이름 --기준일 은 지금 뜻 그대로)", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--평가기준일", default=None, help="평가기준일 T YYYY-MM-DD: 산출 머리에 적고, 접수일(filed)이 T 뒤인 companyfacts 사실을 빼고 조립한다(시점 자료 · 없으면 옛 동작)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
     ap.add_argument("--결산월", type=int, default=0,
                     help="비우면 companyfacts 에서 감지한다")

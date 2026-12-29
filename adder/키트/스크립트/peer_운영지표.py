@@ -4,7 +4,7 @@
 왜 있는가
     위험이 닮은 회사(베타)와 원가 구조가 닮은 회사(마진 · 재투자)는 다를 수 있다. C1 이 회사마다
     `목적`(위험동종 · 운영동종)을 선언하고, C2 는 운영 동종만 골라 운영 지표를 잰다. 소비처는 둘이다 —
-    E 비용동인이 대상회사의 계수 · 비율을 견주는 대조와 연결 검사 ㊼(운영 동종 띠). 도구가 없던 동안 C2 는
+    동인진단이 대상회사의 계수 · 비율을 견주는 대조와 연결 검사 ㊼(운영 동종 띠). 도구가 없던 동안 C2 는
     사슬 캐시에서 손으로 모아 JSON 을 썼다(「운영 지표 — 손 집계」). 손 집계는 회차마다 정의가 갈린다.
 
 지표 산식은 `.claude/갈래/C2_유사기업재료.md` 「운영 지표 — CP2b」 표를 따르고, 키 이름은 `가정_스키마.md`
@@ -315,7 +315,9 @@ class 국내창구:
                 try:
                     import dart_fetch                              # noqa: PLC0415
                     self._고유 = dart_fetch.고유번호풀기(None, 캐) or {}
-                except Exception:                                  # noqa: BLE001
+                except Exception as e:                             # noqa: BLE001
+                    import 헤드리스                                    # noqa: PLC0415 — 1.7 A0-2
+                    헤드리스.받기멈춤("DART corpCode(peer_운영지표.고유번호)", type(e).__name__)
                     self._고유 = {}
         고 = self._고유.get(종목.zfill(6))
         if 고:
@@ -392,7 +394,9 @@ class 국내창구:
                  "pblntf_ty": "A", "page_count": 100})
             try:
                 j = json.loads(urllib.request.urlopen(url, timeout=60).read().decode("utf-8"))
-            except Exception:                                   # noqa: BLE001
+            except Exception as e:                              # noqa: BLE001
+                import 헤드리스                                       # noqa: PLC0415 — 1.7 A0-2. 받기 실패를 「기준일 뒤」 로 오독하지 않게
+                헤드리스.받기멈춤("DART list.json(peer_운영지표.최초접수)", type(e).__name__)
                 return None
             self.센["신규"] += 1
             if j.get("status") in ("000", "013"):
@@ -599,25 +603,32 @@ class 미국창구:
             return None, "companyfacts 캐시 없음(--캐시만)"
         contact = os.environ.get("SEC_CONTACT_EMAIL")
         if not contact:
+            import 헤드리스                                       # noqa: PLC0415 — 1.7 A0. 헤드리스 측정이면 멈춘다(해외 동종 운영지표가 조용히 빠지는 길)
+            헤드리스.인증키멈춤("SEC_CONTACT_EMAIL", "해외 동종 companyfacts 를 받지 못해 운영지표가 빠진다(peer_운영지표)")
             return None, "SEC_CONTACT_EMAIL 없음 — companyfacts 를 받을 수 없음"
         cik = self.cik(c)
         if not cik:
             return None, "cik 없음(명단 · sub_ · company_tickers 캐시) — sec_peer_사슬 --단계 싼층 을 먼저"
         import requests
         H = {"User-Agent": "DCF-research %s" % contact, "Accept-Encoding": "gzip, deflate"}
+        끝 = None
         for i in range(3):
             try:
                 r = requests.get("https://data.sec.gov/api/xbrl/companyfacts/CIK%010d.json" % cik, headers=H, timeout=300)
+                끝 = "응답 %s" % r.status_code
                 if r.status_code == 200:
                     os.makedirs(self.peer, exist_ok=True)
                     io.open(p, "w", encoding="utf-8").write(r.text)
                     self.센["신규"] += 1
                     time.sleep(0.3)
                     return r.json(), "SEC companyfacts CIK%010d" % cik
-            except requests.RequestException:
-                pass
+            except requests.RequestException as e:
+                끝 = type(e).__name__
             time.sleep(2.0 * (i + 1))
         self.센["실패"] += 1
+        if 끝 != "응답 404":                                          # 1.7 A0-2. 404(공시 없음)가 아닌 수신 실패는 헤드리스면 멈춘다
+            import 헤드리스                                           # noqa: PLC0415
+            헤드리스.받기멈춤("SEC companyfacts CIK%010d(peer_운영지표)" % cik, 끝 or "응답 없음")
         return None, "companyfacts 조회 실패"
 
 
@@ -874,7 +885,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="C2 CP2b 운영 지표 → _raw/peers/운영지표_{표본}.json · 관측.운영동종 조각")
     ap.add_argument("--명단", required=True, help="핵심표본.json 또는 목록 JSON(절대경로 · 뿌리 기준 · _raw/peers 기준)")
     ap.add_argument("--표본", default="운영", help="산출 이름 꼬리(기본 운영 → 운영지표_운영.json)")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD(또는 YYYYMMDD)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD(또는 YYYYMMDD)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--창", type=int, default=6, help="관측창 해 수(기본 6 — 대상 앵커와 같은 자: 최소 여섯 해 · 한 사이클). "
                                                      "종전 3해는 사이클 업종에서 정점이나 저점 한쪽만 담았다")
     ap.add_argument("--해수", type=int, default=None, help="재료를 모을 해 수 3~6(기본 = 창). 국내는 셋을 넘으면 보고서를 하나 더 받는다")
@@ -1015,6 +1029,11 @@ def main(argv=None):
     for x in 주의:
         print("※ %s" % x)
     print("확인 불가 %d칸 · 캐시 %d · 신규 %d → %s" % (len(불가), 산출["예산실측"]["캐시적중"], 산출["예산실측"]["문서"], op))
+    if status != "완료":
+        import 헤드리스                                               # noqa: PLC0415 — 1.7 A0-2. 일부 회사만 모은 「부분」 은 헤드리스면 실패
+        if 헤드리스.켜짐():
+            sys.stderr.write("헤드리스 측정 모드 멈춤(종료 코드 2) — peer_운영지표 가 「%s」 로 끝났다\n" % status)
+            return 2
     return 통과 if status == "완료" else 발견
 
 

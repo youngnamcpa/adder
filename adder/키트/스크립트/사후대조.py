@@ -69,6 +69,7 @@ def 설정읽기(경로=None):
 
 
 def 공용뿌리():
+    # 1.7 A0-2: 층 1 보정표는 공용 패널에서 결정론으로 짓는 정적 표라 헤드리스도 공용 캐시에서 읽는다(`DCF_축적캐시` 를 보지 않는다)
     return (os.environ.get("DCF_공용캐시") or os.environ.get("DCF_SHARED_CACHE")
             or os.path.join(os.path.expanduser("~"), ".dcf캐시"))
 

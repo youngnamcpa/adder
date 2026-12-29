@@ -248,7 +248,10 @@ def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="관세청 품목별 월 수출 금액 · 중량 → P · Q 지수(상태공간과 대조)")
     ap.add_argument("가정", nargs="?", help="가정 파일(없으면 조사 모드 — `--기준일` · `--작업` 으로)")
     ap.add_argument("--hs", action="append", required=True, help="HS 코드(2 · 4 · 6 · 10자리 — 여러 번)")
-    ap.add_argument("--기준일", default=None, help="조사 모드(가정 없음)의 평가기준일 YYYY-MM-DD — 그 달까지만 쓴다")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", default=None, help="조사 모드(가정 없음)의 평가기준일 YYYY-MM-DD — 그 달까지만 쓴다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--작업", default=None, help="조사 모드의 작업 폴더(캐시 `_raw/수출입/` · 산출 `_raw/수출입지수.json` 자리 — 기본 지금 폴더)")
     ap.add_argument("--부터", default="2015-01", help="YYYY-MM")
     ap.add_argument("--구분", help="대 볼 매출 구분 번호(상태공간.json 대조)")

@@ -434,6 +434,24 @@ def 사람답(가정, 회차, 표, 부류):
     return 낸
 
 
+def 공시갈래(가정, 회차):
+    """공시가 나눈 매출 갈래. 돌려줌: {수, 이름[], 출처, 실적{이름: {기간: 금액}}, 합친까닭}. 가정 `관측.매출스트림.공시갈래수`(지역 같은 제외 갈래를 뺀 수)가 먼저고
+    없으면 `_raw/매출구분판정.json`. 금액은 판정 파일의 `공시갈래실적` 에 옮겨 적었을 때만 있다."""
+    관 = (가정.get("관측") or {}).get("매출스트림")
+    관 = 관 if isinstance(관, dict) else {}
+    try:
+        with io.open(os.path.join(회차 or "", "_raw", "매출구분판정.json"), encoding="utf-8") as f:
+            판 = json.load(f)
+    except (OSError, ValueError):
+        판 = {}
+    판 = 판 if isinstance(판, dict) else {}
+    수 = _n(관.get("공시갈래수"))
+    수 = _n(판.get("공시갈래수")) if 수 is None else 수
+    뺀 = sum(int(_n(x.get("수")) or 1) if isinstance(x, dict) else 1 for x in 관.get("공시갈래_제외") or []) if isinstance(관.get("공시갈래_제외"), list) else 0
+    return {"수": max(int(수) - 뺀, 0) if 수 is not None else None, "이름": ["%s" % x for x in 판.get("공시갈래") or []], "출처": 판.get("공시갈래_출처"),
+            "실적": 판.get("공시갈래실적") if isinstance(판.get("공시갈래실적"), dict) else {}, "합친까닭": 판.get("합친까닭")}
+
+
 def 매출구분답(가정, 회차, 표):
     """Q1. 돌려줌: {있음, 답, 판정, 멈춤, 원료, 구분수}. 이 판은 구조를 바꾸지 않고 맞는지만 본다."""
     카 = 카드(표, "Q1-구분")
@@ -459,7 +477,17 @@ def 매출구분답(가정, 회차, 표):
         return 낸
     낸["답"] = a
     if a == "이대로":
-        낸["판정"] = "공시 갈래 그대로. 지금 구조와 같음"
+        갈 = 공시갈래(가정, 회차)
+        합친 = 갈["수"] and 갈["수"] > len(구분)
+        까닭 = ("%s" % (((가정.get("관측") or {}).get("매출스트림") or {}).get("합친까닭") or 갈["합친까닭"] or "")).strip()
+        낸["원료"] = dict(낸["원료"], 공시갈래=[갈["수"], len(구분), bool(까닭)])
+        if 합친 and len(까닭) < 20:
+            낸.update(판정="공시는 매출을 %d갈래로 나누는데 모델은 %d개다. 합친 까닭이 없어 「이대로」 가 서지 않는다(관측.매출스트림.합친까닭 에 20자 이상 적거나 구분을 나눈다)"
+                     % (갈["수"], len(구분)), 멈춤=True)
+        elif 합친:
+            낸["판정"] = "공시 %d갈래를 모델 %d개로 합침. 까닭: %s" % (갈["수"], len(구분), 까닭[:120])
+        else:
+            낸["판정"] = "공시 갈래 그대로. 지금 구조와 같음"
     elif a == "합친다":
         묶 = 답.get("합칠") or []
         틀 = [x for 무리 in 묶 for x in (무리 if isinstance(무리, list) else [무리]) if int(x) not in 번호들]

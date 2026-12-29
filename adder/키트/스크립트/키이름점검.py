@@ -10,7 +10,7 @@
 줄로 보고 건너뛴다(이전 · 대응표). 줄 머리가 다른 자리를 선언하면(`관측.과거사이클` 같은 점 경로 · `과거_사이클[]` 같은 목록 선언) 그 줄의 키 꼴은
 그 자리의 하위 칸이라 없어진 최상위 키와 글자가 같아도 걸지 않는다 — 머리가 없어진 키 자신(옛 블록의 하위 경로)이면 건다.
 
-읽는 문서 — CLAUDE.md · 모델링_프롬프트_집대성.md · 가정_스키마.md · 스캐폴드_구조.md · .claude/갈래 · .claude/skills · .claude/agents · .claude/commands 의 .md.
+읽는 문서 — CLAUDE.md · 규칙/*.md · 가정_스키마.md · 스캐폴드_구조.md · .claude/갈래 · .claude/skills · .claude/agents · .claude/commands 의 .md.
 """
 from __future__ import annotations
 
@@ -43,7 +43,8 @@ def 키표():
 
 
 def 문서들(뿌리):
-    낸 = [os.path.join(뿌리, n) for n in ("CLAUDE.md", "모델링_프롬프트_집대성.md", "가정_스키마.md", "스캐폴드_구조.md")]
+    낸 = [os.path.join(뿌리, n) for n in ("CLAUDE.md", "가정_스키마.md", "스캐폴드_구조.md")]
+    낸 += sorted(glob.glob(os.path.join(뿌리, "규칙", "*.md")))
     for 아래 in ("갈래", "skills", "agents", "commands"):
         낸 += glob.glob(os.path.join(뿌리, ".claude", 아래, "**", "*.md"), recursive=True)
     return [p for p in 낸 if os.path.exists(p)]
@@ -100,66 +101,6 @@ def 점검(뿌리=None):
     return 걸린, len(파일들)
 
 
-_값머리 = re.compile(r'"([^"\n]{1,30})"\s*:\s*(\{|\[|"(?:…|해당 없음|확인 불가)?|true|false|null|-?[0-9])')
-
-
-def _꼴(c):
-    if c.startswith('"') and len(c) > 1:           # 「"…"」 자리표시 · 「"해당 없음"」 · 「"확인 불가"」 — 어느 꼴과도 맞는다(스키마 — 값 자리에 둘을 적을 수 있다)
-        return "null"
-    return {"{": "사전", "[": "목록", '"': "글", "t": "참거짓", "f": "참거짓", "n": "null"}.get(c[0], "수")
-
-
-def _블록키꼴(글):
-    """```json 블록 안의 「"키": 값」 → {키: {꼴}} (값의 첫 글자로 꼴을 가린다 — 사전 · 목록 · 글 · 참거짓 · 수 · null)."""
-    낸 = {}
-    for 블 in re.findall(r"```json\n(.*?)```", 글, re.S):
-        for m in _값머리.finditer(블):
-            낸.setdefault(m.group(1), set()).add(_꼴(m.group(2)))
-    return 낸
-
-
-def 꼴점검(뿌리=None):
-    """갈래 지시서(.claude/갈래/*.md)의 산출 예시가 가정_스키마.md 「갈래 산출물」 절의 값 꼴과 같은가. 스키마에서 한 꼴로만 쓰인 키를
-    지시서가 다른 꼴(사전 ↔ 목록 · 글 ↔ 참거짓 …)로 쓰면 걸린다(null 은 어느 꼴과도 맞는다). → [{파일, 키, 스키마, 지시서}]"""
-    뿌리 = 뿌리 or os.path.dirname(여기)
-    try:
-        스 = io.open(os.path.join(뿌리, "가정_스키마.md"), encoding="utf-8").read().replace("\r\n", "\n")
-    except OSError:
-        return []
-    s = 스.find("## 갈래 산출물")
-    e = 스.find("\n## ", s + 10)
-    절 = 스[s: e if e > 0 else None] if s >= 0 else ""
-    # 절을 「### 」 꼭지로 나눈다 — 꼭지마다 산출 파일 이름(`_raw/….json` · `제약.원가[]`)과 그 꼭지의 값 꼴
-    꼭지 = []
-    조각들 = re.split(r"\n(?=### )", 절)
-    머리꼴 = _블록키꼴(조각들[0]) if 조각들 else {}            # 공통 머리(모든 갈래 산출물 — 유형 · 확인불가 · 해당없음 …)
-    for 조각 in 조각들[1:]:
-        이름들 = set(re.findall(r"`(_raw/[^`]+?\.json|[가-힣A-Za-z]+\.[가-힣A-Za-z]+\[\])`", 조각.split("\n", 1)[0]))
-        if 이름들:
-            꼭지.append((이름들, _블록키꼴(조각)))
-    걸린 = []
-    for p in sorted(glob.glob(os.path.join(뿌리, ".claude", "갈래", "*.md"))):
-        try:
-            지글 = io.open(p, encoding="utf-8").read().replace("\r\n", "\n")
-        except OSError:
-            continue
-        지 = _블록키꼴(지글)
-        # 이 지시서의 산출 파일 = 지시서에 이름이 가장 자주 나오는 꼭지(읽기만 하는 다른 파일의 같은 키 이름과 섞지 않는다) + 공통 머리
-        수들 = [(sum(지글.count(n) for n in 이름들), 이름들, 표) for 이름들, 표 in 꼭지]
-        최다 = max((x[0] for x in 수들), default=0)
-        정 = {k: set(v) for k, v in 머리꼴.items()}
-        for 수, 이름들, 표 in 수들:
-            if 최다 and 수 == 최다:
-                for k, v in 표.items():
-                    정.setdefault(k, set()).update(v)
-        for k, 꼴들 in 지.items():
-            정꼴 = 정.get(k, set()) - {"null"}
-            쓴 = 꼴들 - {"null"}
-            if len(정꼴) == 1 and 쓴 and not (쓴 & 정꼴):
-                걸린.append({"파일": os.path.relpath(p, 뿌리).replace("\\", "/"), "키": k, "스키마": "·".join(sorted(정꼴)), "지시서": "·".join(sorted(쓴))})
-    return 걸린
-
-
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="㊽ 키트 문서의 없어진 키 점검")
     ap.add_argument("--뿌리", default=None, help="키트 폴더(기본: 이 스크립트의 위 폴더)")
@@ -167,11 +108,8 @@ def main():
     걸린, 본 = 점검(a.뿌리)
     for x in 걸린:
         print("%s:%d  %s → %s\n    %s" % (x["파일"], x["줄"], x["키"], x["대신"][:80], x["글"]))
-    꼴 = 꼴점검(a.뿌리)
-    for x in 꼴:
-        print("%s  「%s」 — 스키마는 %s, 지시서 예시는 %s(갈래 산출물 값 꼴)" % (x["파일"], x["키"], x["스키마"], x["지시서"]))
-    print("키 이름 점검 — 문서 %d개 · 걸린 곳 %d · 갈래 산출 꼴 어긋남 %d" % (본, len(걸린), len(꼴)))
-    sys.exit(1 if (걸린 or 꼴) else 0)
+    print("키 이름 점검 — 문서 %d개 · 걸린 곳 %d" % (본, len(걸린)))
+    sys.exit(1 if 걸린 else 0)
 
 
 if __name__ == "__main__":

@@ -215,26 +215,12 @@ def 회귀(ri, rm):
     return b, r2, n
 
 
-def _정렬맞춤(주식, 시장):
-    """날짜 키가 같은 주만 짝짓는다 — 휴장 어긋남 방지."""
-    m = {d[:6] + d[6:]: c for d, c in 시장}
-    s지수, s주식 = [], []
-    시장맵 = dict(시장)
-    공통 = [d for d, _ in 주식 if d in 시장맵]
-    if len(공통) < 30:
-        # 주 단위 근사 매칭(±3일)로 재시도
-        def 주키(d):
-            dt = datetime.date(int(d[:4]), int(d[4:6]), int(d[6:8]))
-            return dt.isocalendar()[:2]
-        시장주 = {주키(d): c for d, c in 시장}
-        짝 = [(c, 시장주.get(주키(d))) for d, c in 주식 if 주키(d) in 시장주]
-        return ([a for a, _ in 짝], [b for _, b in 짝])
-    return ([시장맵[d] for d in 공통], [dict(주식)[d] for d in 공통])[::-1]
-
-
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
-    ap.add_argument("--기준일", default="20260630")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="평가기준일 YYYYMMDD(필수 — 기본값을 두지 않는다)", type=_날짜인자.인자형("ymd"))
     ap.add_argument("--국내", default="", help="종목코드 쉼표 (코드:KOSDAQ 처럼 시장을 붙일 수 있다)")
     ap.add_argument("--시장", default=None, choices=["KOSPI", "KOSDAQ"],
                     help="국내 전 종목의 시장을 고정 — 기본은 종목마다 상장시장 확인")

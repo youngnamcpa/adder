@@ -156,7 +156,10 @@ def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="C2·CP1 국내 시가총액 규모대 재판정 — 네트워크 0회")
     ap.add_argument("--폴더", default=os.getcwd())
     ap.add_argument("--명단", required=True, help="C1 핵심표본 JSON 또는 목록 JSON")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYYMMDD — 종가_{기준일}.json")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYYMMDD — 종가_{기준일}.json", type=_날짜인자.인자형("ymd"))
     ap.add_argument("--대상", required=True, help="대상 종목코드")
     ap.add_argument("--대상고유번호", default=None, help="주식수.csv 에서 대상 주식수를 읽을 때")
     ap.add_argument("--대상주식수", type=float, default=None, help="대상 유통주식수(자기주식 차감)")

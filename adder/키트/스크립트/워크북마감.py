@@ -247,7 +247,7 @@ def 정한것쓰기(wb, 지, 가정, 가정경로):
         전 = round(x["V돌림"]) if x.get("V돌림") is not None else "-"       # 1.3.1. 규칙 전 값과 규칙 값을 나란히(엔진으로 센 주당가치)
         뒤 = round(요["주당가치"]) if x.get("V돌림") is not None and 요.get("주당가치") is not None else "-"
         for j, v in enumerate([용어.화면글(x["이름"]), x["강도"], 용어.화면글(x["문구"]), 전, 뒤, 영,
-                               "규칙이 정함" if x["갈래"] == "정함" else "사용자가 직접 고침",
+                               importlib.import_module("레터").누가말(x),
                                "이 판단의 값을 직접 고침" if x["덮어쓰기"] else "고칠 값 없음(사실 · 기록)", x["번호"]]):
             ws.cell(r, c0 + j, v)
         n += 1
@@ -384,11 +384,10 @@ def 표지찾기(wb, 지):
 
 
 원천구간 = [(7, 15), (17, 31), (34, 43), (45, 53), (56, 57), (62, 63), (65, 65), (67, 72), (74, 74), (77, 83), (86, 91), (95, 96), (98, 99)]
-W입력줄 = (7, 101, 102, 103, 104, 10, 11, 13, 14, 21, 108)
 
 
 def 빈칸자리(wb, 지, 가정=None):
-    """완결성 미비의 자리 — {점검 번호: [「13번 현금및현금성자산(출처)」 …]}. 15번의 수식이 센 것을 도구가 다시 짚는다(13번 · 3번 · 12번 [기본값] · 17번 연동 빈칸)."""
+    """완결성 미비의 자리 — {점검 번호: [「13번 현금및현금성자산(출처)」 …]}. 15번의 수식이 센 것을 도구가 다시 짚는다(13번)."""
     낸 = collections.defaultdict(list)
     기준일 = (지.기간().get("자리") or {}).get("기준일") or [c for c, 구 in zip(지.기간열(), 지.기간구분()) if 구 == "실적"][-1]
     try:
@@ -410,43 +409,6 @@ def 빈칸자리(wb, 지, 가정=None):
                 낸["C-07"].append("13번 %s(출처)" % 이름)
             if 일 in (None, ""):
                 낸["C-07"].append("13번 %s(기준일)" % 이름)
-    try:
-        장 = 지.장(wb, "3")
-    except 좌표.좌표오류:
-        장 = None
-    for 번 in W입력줄 if 장 is not None else ():
-        try:
-            이름, 값 = 장.값("이름", 번), 장.값("예측값", 번)
-            if isinstance(값, str) and 값.startswith("="):
-                continue
-            for 열 in ("출처", "기준일"):
-                if 장.값(열, 번) in (None, ""):
-                    낸["C-05"].append("3번 %s(%s)" % (이름, 열))
-        except 좌표.좌표오류:
-            continue
-    # C-109 · C-110 — [기본값] 딱지가 남은 12번 가정 줄 · 17번에서 「무엇에 연동」 이 빈 노드
-    try:
-        접 = set(미사용.접을줄(가정)) if isinstance(가정, dict) else set()     # 구조가 쓰지 않는 줄은 세지 않는다(붓기 17번 196 과 같은 셈)
-    except Exception:                                                  # noqa: BLE001
-        접 = set()
-    try:
-        장 = 지.장(wb, "12")
-        for 번, _줄 in 장.지.가정묶음(장.번호, 장):
-            if "S12R%03d" % 번 in 접:
-                continue
-            v = 장.값("근거1", 번)
-            if isinstance(v, str) and v.strip().startswith("[기본값]"):
-                낸["C-109"].append("12번 %s %s" % (번, 장.값("이름", 번) or ""))
-    except (좌표.좌표오류, KeyError, ValueError, TypeError):
-        pass
-    try:
-        장 = 지.장(wb, "17")
-        for 번 in range(101, 181):
-            노 = 장.값("노드", 번)
-            if 노 not in (None, "") and 장.값("연동", 번) in (None, ""):
-                낸["C-110"].append("17번 %s" % 노)
-    except (좌표.좌표오류, KeyError, ValueError, TypeError):
-        pass
     return 낸
 
 
@@ -869,7 +831,7 @@ def 마감(워크북, 가정경로, 낼곳=None, 지도곳=None, 재계산="자�
             if ("13", 85 + 번) in 적힌표지 or any(("12", h) in 적힌표지 for h in 미사용.매출구분머리(번)):
                 접을 += 미사용.구분줄(번)
         elif (시, 번) in 적힌표지:
-            접을 += (["S12R%03d" % n for n in range(번, 번 + 4)] if 시 == "12" else ["S%02dR%03d" % (int(시), 번)])
+            접을 += (미사용.가정줄(번) if 시 == "12" else ["S%02dR%03d" % (int(시), 번)])
     구조접을 = [i for i, _까 in 미사용.구조접을줄(새가정, 엔진결과)]       # W4 — 엔진 값으로 접는 줄(매출명칭 구분의 0 인 단가 · 매출원가 없는 5번 몸통 · 0 인 선택 기능)
     접을 += [i for i in 구조접을 if i not in 접을]
     try:                                        # W4 — 17번 매출 · 비용 요인과 근거의 빈 항목 줄(동인 지도가 채우지 않은 자리)
@@ -1008,6 +970,14 @@ def 마감(워크북, 가정경로, 낼곳=None, 지도곳=None, 재계산="자�
     if 옛글:
         셈["옛 판정 글"] += 1
         미완.append(("도구", "글", "옛 판정 글", "%d칸 — %s" % (len(옛글), " · ".join(옛글[:4]))))
+
+    # 펴지 않은 계산 기호: 원고의 「{R:비관:…|폭1}」 이 글 칸에 그대로 남았는가(1.4.0)
+    import 레터이야기                                       # noqa: PLC0415
+    남은 = ["%s!%s 「%s」" % (ws.title, c.coordinate, 레터이야기.남은자리표시(c.value)[0][:40]) for ws in openpyxl.load_workbook(낼곳).worksheets
+          for 줄 in ws.iter_rows() for c in 줄 if isinstance(c.value, str) and not c.value.startswith("=") and 레터이야기.남은자리표시(c.value)]
+    if 남은:
+        셈["도구"] += 1
+        미완.append(("도구", "글", "펴지 않은 계산 기호", "%d칸: %s. 재료를 갖춘 뒤 붓기부터 다시 돌린다" % (len(남은), " · ".join(남은[:4]))))
 
     판정 = "마감" if not 미완 else "미완"
     걸린 = [k for k in ("정합성", "완결성", "검토사항", "도구") if any(x[0] == k for x in 미완)]

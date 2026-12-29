@@ -134,6 +134,10 @@ def 실적8K고르기(sub, F, T):
 def _종류(이름, 글):
     """첨부 이름이 먼저 · 글은 그다음(보도자료가 주주서한을 언급해도 주주서한으로 가르지 않는다)."""
     n = 이름.lower()
+    if "잠정" in 이름:
+        return "잠정실적"
+    if re.search(r"발표\s*자료|프레젠테이션|실적\s*발표", 이름) and "전사" not in 이름:
+        return "발표자료"
     if re.search(r"sharehold|letter", n):
         return "주주서한"
     if re.search(r"present|slide|deck", n):
@@ -303,6 +307,127 @@ def 판단근거(판):
     return "공개 전사 없음 · IR 자료 미확보"
 
 
+발표종류 = ("발표자료", "주주서한", "CFO해설", "보도자료")
+
+
+def 확인상태(판):
+    """이번 분기 실적 자료마다 읽었나 · 못 구했나를 낸다: {"읽음": [이름 …], "못읽음": [받았으나 읽은 기록이 없는 이름 …], "없음": [이름 …]}. 판이 없으면 None.
+    레터의 두 자리(평가 방법 절 · 부록 E)가 이 하나를 읽는다(1.4.0. 한 레터가 같은 자료를 「못 봤다」 와 「읽었다」 로 적던 결함)."""
+    if not 판:
+        return None
+    이번 = [c for c in 판.get("실적묶음") or [] if c.get("분기") == "이번"]
+    첨부 = [a for c in 이번 for a in c.get("첨부") or [] if a.get("글자수", 0) > 0]
+    종류 = {_종류(("%s" % a.get("파일")).split("/")[-1], "") if a.get("종류") in (None, "기타") else a["종류"] for a in 첨부}
+    잠정 = "잠정실적" in 종류 or any("잠정" in ("%s" % x.get("보고서")) for c in 이번 for x in c.get("공시") or [])
+    전사 = any(x.get("분기") == "이번" and x.get("상태") == "전문" for x in 판.get("콜전사") or [])
+    있 = [("잠정실적 공시", 잠정), ("회사의 실적 발표자료", bool(종류 & set(발표종류))), ("실적 발표 전화회의 전사", 전사)]
+    있음 = [k for k, v in 있 if v]
+    if "기타" in 종류:                                          # 이름으로 종류를 못 가린 첨부. 발표자료라고도 없다고도 적지 않는다
+        있음.append("회사가 공개한 그 밖의 실적 자료")
+    본 = any(("%s" % x.get("누가")) == "본선" for x in 판.get("읽음") or [])
+    return {"읽음": 있음 if 본 else [], "못읽음": [] if 본 else 있음,
+            "없음": [k for k, v in 있 if not v and not (k == "잠정실적 공시" and 판.get("시장") != "KR")]}
+
+
+def 상태글(판):
+    """`확인상태` 를 독자 글로. 판이 없으면 빈 글."""
+    상 = 확인상태(판)
+    if 상 is None:
+        return ""
+    받침 = lambda w: (ord(w[-1]) - 0xAC00) % 28 != 0           # noqa: E731
+
+    def 묶(들, 있을때, 없을때):
+        이은 = 들[0] if len(들) == 1 else "%s%s %s" % (", ".join(들[:-1]), "과" if 받침(들[-2]) else "와", 들[-1])
+        return 이은 + (있을때 if 받침(들[-1]) else 없을때)
+
+    글 = []
+    if 상["읽음"]:
+        글.append("최신 분기 실적은 %s 읽고 가정에 반영했습니다." % 묶(상["읽음"], "을", "를"))
+    if 상["못읽음"]:
+        글.append("%s 받았으나 끝까지 읽은 기록이 없습니다." % 묶(상["못읽음"], "은", "는"))
+    if 상["없음"]:
+        글.append("%s 구하지 못했습니다." % 묶(상["없음"], "은", "는"))
+    return " ".join(글)
+
+
+_자료말 = re.compile(r"발표\s*자료|전화\s*회의|컨퍼런스\s*콜|콜\s*전사")
+_남말 = re.compile(r"경쟁사|경쟁\s*회사|비교\s*회사|비교할|유사기업|고객사|공급사")
+_못함말 = re.compile(r"(?:확인하지|확보하지|보지|읽지|받지|구하지|찾지|얻지) (?:못|않)|못 봤|(?:확인할|구할|읽을|볼) 수 없")
+_했음말 = re.compile(r"읽었|읽고|확인했|확인하고|검토했|검토하고")
+_내용말 = re.compile(r"\d|[다라]고|밝[히혔힌]|전망|계획|목표|늘[리어었렸]|줄[이어었였]|올[리렸]|낮[추췄]")   # 회사가 밝힌 내용이나 숫자. 이런 문장은 지우지 않는다
+_다른때 = re.compile(r"지난|직전|작년|전년|(?<![가-힣])(?:전|앞) 분기")
+# 자료 이름에 조사와 「읽다 · 구하다」 가 바로 이어지는 마디. 「발표자료에서 …」 처럼 자료의 내용을 말한 글은 걸리지 않는다
+_상태마디 = re.compile(
+    r"(?P<자료>(?:%s)(?:\s*(?:전문|전사|원문|발표\s*자료))*(?:\s*(?:와|과|및|,|·)\s*(?!달리|다르|비교|견[주줘]|함께)(?:[^\s.,]*[^\s.,은는을를이가서]\s+){0,4}?[^\s.,]+?)*?)"
+    r"(?:은|는|을|를|도|이|가)?\s+(?:(?:모두|직접|끝까지|아직|함께|받아|구해)\s+)*"
+    r"(?:(?P<못>(?P<구>확보하지|받지|구하지|찾지|얻지|구할 수 없)|확인하지|보지|읽지|못 봤|(?:확인할|읽을|볼) 수 없)|(?P<했>%s))" % (_자료말.pattern, _했음말.pattern))
+# 읽었다는 말 뒤에 붙어도 새 사실이 없는 글(「읽고 가정을 세웠습니다」)
+_빈꼬리 = re.compile(r"(?:습니다|\s*(?:(?:이번|이를|주요|내용을|평가에?|매출|이익|비용|가정[을에]?|추정[을에]?)\s+)*(?:세웠|반영했|정했|추정했|만들었|썼)습니다)\.$")
+
+
+def _자료이름(글):
+    """글이 말하는 자료를 `확인상태` 의 이름으로."""
+    return ({"회사의 실적 발표자료"} if re.search(r"발표\s*자료", 글) else set()) | ({"실적 발표 전화회의 전사"} if re.search(r"전화\s*회의|콜", 글) else set())
+
+
+def _이번분기(판, s):
+    """문장이 이번 분기의 자료를 말하나. 묶음은 이번 분기만 안다. 적힌 해 · 분기가 재무기준일과 다르거나 견줄 수 없으면 아니다."""
+    m = re.match(r"(\d{4})-(\d\d)", "%s" % (판.get("재무기준일") or ""))
+    해, 분 = (m.group(1), "%d" % ((int(m.group(2)) + 2) // 3)) if m else (None, None)
+    return not _다른때.search(s) and all(y == 해 for y in re.findall(r"(20\d\d)", s)) and all(q == 분 for q in re.findall(r"(\d)\s*분기", s))
+
+
+def _문장판정(판, 상, s):
+    """자료를 봤다 · 못 봤다고 적은 문장 하나를 IR 묶음의 상태와 견준다. 낸다: 「둠」(맞거나 상태를 말하지 않음) · 「바꿈」(틀렸고 상태만 말함) · 「알림」(어긋나 보이나 다른 사실이 듦)."""
+    if not _자료말.search(s) or _남말.search(s):
+        return "둠"
+    m = _상태마디.search(s)
+    if m:
+        들 = set().union(*(_자료이름(_자료말.findall(k)[-1]) for k in re.split(r"(?:와|과|및|,|·)\s*", m.group("자료")) if _자료말.search(k)))
+        틀 = bool(들 - set(상["읽음"])) if m.group("했") else bool(들 & set(상["읽음"] + (상["못읽음"] if m.group("구") else [])))
+        if not 틀:
+            return "둠"
+        때뺀 = re.sub(r"20\d\d년|\d\s*분기", "", s)
+        빈말 = not m.group("했") or _빈꼬리.match(s[m.end():]) or re.fullmatch(r"\.?", s[m.end():])
+        return "바꿈" if 빈말 and _이번분기(판, s) and not _내용말.search(때뺀) and re.search(r"[다요]\.$", s) else "알림"
+    들 = _자료이름(s)
+    return "알림" if (_못함말.search(s) and 들 & set(상["읽음"])) or (_했음말.search(s) and 들 - set(상["읽음"])) else "둠"
+
+
+def 글맞춤(판, 글, 알림=None):
+    """저자 글에서 이 회사의 이번 분기 실적 발표자료 · 전화회의를 봤다거나 못 봤다고 **틀리게** 적은 문장을 `상태글` 로 바꾼다. 낸다: (새 글, 바꾼 문장 수).
+    상태와 맞는 문장은 그대로 둔다. 어긋나 보여도 회사가 밝힌 내용 · 숫자 · 다른 분기의 자료가 든 문장은 두고 `알림` 목록에 적는다.
+    바꾼 문장이 없으면 받은 글 그대로다. 판이 없어도 그렇다."""
+    상 = 확인상태(판)
+    if 상 is None or not _자료말.search("%s" % (글 or "")):
+        return 글, 0
+    알림 = [] if 알림 is None else 알림
+    토막 = re.split(r"((?<=[다요]\.)\s+|\s*\n\s*(?:[-*]\s+)?)", 글)        # 짝수 자리는 문장, 홀수 자리는 그 사이의 빈칸 · 빈 줄
+    낸, 수, 밀린 = "", 0, ""
+    for i in range(0, len(토막), 2):
+        s, 사이 = 토막[i], 토막[i - 1] if i else ""
+        마디 = re.split(r"(?<=[았었했]고),?\s+", s)                          # 「… 못했고, …」 는 마디마다 본다. 한 마디가 틀려도 다른 마디의 사실은 남는다
+        마디 = [k[:-1] + "습니다." for k in 마디[:-1]] + 마디[-1:]
+        판정 = [_문장판정(판, 상, k) for k in 마디]
+        if "알림" in 판정:
+            알림.append("IR 묶음의 상태와 어긋나 보이나 다른 사실이 들어 두었다: 「%s」" % s)
+        if "바꿈" in 판정:
+            알림.append("IR 묶음의 상태로 바꿨다: 「%s」" % s)
+            남 = []
+            for k, v in zip(마디, 판정):
+                if v == "바꿈":
+                    수 += 1
+                    k = 상태글(판) if 수 == 1 else ""
+                남.append(k)
+            s = " ".join(k for k in 남 if k)
+            if not s:
+                밀린 = 밀린 or (사이 if "\n" in 사이 else "")
+                continue
+        낸 += (밀린 if 밀린 and "\n" not in 사이 else 사이 if 낸 or not 수 else "") + s
+        밀린 = ""
+    return (낸, 수) if 수 else (글, 0)
+
+
 def 받기(가정경로):
     F, T = 날짜들(가정경로)
     회차, p = 자리(가정경로)
@@ -420,8 +545,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="최신 실적 IR 묶음 · 콜 전사 전문 — 받기 · 전사 · 해당없음 · 읽음 · 점검")
     ap.add_argument("명령", choices=["받기", "전사", "해당없음", "읽음", "점검"])
     ap.add_argument("--가정", default=None, help="가정 파일. 없으면 --기준일(재무기준일)을 준다(A1 직후 가정 파일을 쓰기 전)")
-    ap.add_argument("--기준일", "--재무기준일", dest="기준일", default=None, help="재무기준일 YYYY-MM-DD. --가정 없이 받을 때 쓴다")
-    ap.add_argument("--평가기준일", default=None, help="평가기준일 YYYY-MM-DD. 없으면 재무기준일까지 본다(국내) · 거르기 없이 최신 8-K(미국)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--재무기준일", dest="기준일", default=None, help="재무기준일 YYYY-MM-DD. --가정 없이 받을 때 쓴다", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--평가기준일", default=None, help="평가기준일 YYYY-MM-DD. 없으면 재무기준일까지 본다(국내) · 거르기 없이 최신 8-K(미국)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--회차", default=None, help="회차 폴더(가정 파일 없이 받을 때. 기본 지금 폴더)")
     ap.add_argument("--파일")
     ap.add_argument("--출처")

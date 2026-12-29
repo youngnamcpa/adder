@@ -602,10 +602,13 @@ def 계산(cf, 기준일, 환율경로=None, _원통화=False):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--tickers", required=True)
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", default="2026-06-30", help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD(필수 — 기본값을 두지 않는다. 빠지면 다른 날의 종가 · 환율로 조용히 돈다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--캐시", default=None, help="_raw/peers 대신 쓸 캐시 폴더")
     ap.add_argument("--재무기준일", default=None, help="재무 자료 기준일 F YYYY-MM-DD — 차입 · 부채총계를 F 이하의 마지막 재무상태표에서 읽는다"
-                                                   "(앵커일 = F 이전 최신 재무상태표일). 비우면 평가기준일과 같다(날짜 둘 — 환율은 T)")
+                                                   "(앵커일 = F 이전 최신 재무상태표일). 비우면 평가기준일과 같다(날짜 둘 — 환율은 T)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--환율", default=None, help="환율_{기준일}.json (없으면 캐시 폴더에서 찾는다)")
     a = ap.parse_args()
     캐시 = a.캐시 or PEER

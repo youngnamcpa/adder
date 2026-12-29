@@ -9,7 +9,7 @@
   · 숫자 열은 `tabular-nums` 로 자리를 맞추고 오른쪽에 붙인다. 넘치는 표는 데스크톱에서 본문 폭 밖으로 넓히고(필요할 때만),
     휴대폰에서 글이 많은 좁은 표는 줄마다 카드로 쌓는다. 넘친다는 것은 가장자리 그림자로 알린다
   · 행마다 같은 돈 단위(조 원 · 억 원 · 만 원 · 원)는 셀에서 떼어 첫 칸에 한 번 적는다(마크다운은 그대로 — 게이트가 셀 글을 장부와 맞댄다)
-  · 밝은 화면 · 어두운 화면 둘 다에서 선다(어두운 화면에서는 밝게 구운 모션 대신 정적 그림). 인쇄(A4)에서는 스크롤을 풀고 머리행을
+  · 밝은 화면 · 어두운 화면 둘 다에서 선다(그림은 정적). 인쇄(A4)에서는 스크롤을 풀고 머리행을
     쪽마다 되풀이하며, 쪽 아래에 「회사 · 평가기준일 · 쪽 / 쪽수」 를 찍는다
   · 견본은 머리에 띠를 두르고 쪽마다 「견본」을 찍는다
   · R1b — 그림 표지(`<!-- 그림:길 · 자 · 신호 · 폭포 · 띠 … -->`) 뒤의 굵은 제목과 표를 `레터그림` 으로 그린다(표는 「그림의 숫자」로 접힌다 —
@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import io
-import json
 import os
 import re
 import sys
@@ -330,7 +329,7 @@ def 단위올리기(행들):
     return 낸
 
 
-_구분꼴 = {"가정": "as", "결과": "", "합계": "tot", "밑": "", "규칙": ""}     # 「가정과 결과」 표의 구분 칸 → 줄의 꼴(가정 값은 파란 글자 · 합계는 굵게)
+_구분꼴 = {"가정": "as", "결과": "", "합계": "tot", "밑": "", "규칙": "", "공시": ""}     # 「가정과 결과」 표의 구분 칸 → 줄의 꼴(가정 값은 파란 글자 · 합계는 굵게)
 _판정꼴 = {"범위 안": "in", "범위 밖": "out", "가정에 쓴 값": "taken", "확인하지 못함": "na"}
 _판정짧은꼴 = {"안": "in", "밖": "out"}                                       # 머리가 「판정」 인 칸에서만
 _고정폭꼴 = re.compile(r"^[−\-+±]?(?:[\d,]*\.)?\d+(?:%p|%|배|x|bp)?$")       # 숫자만 든 칸(단위가 붙는 돈 · 낱말은 고정폭을 쓰지 않는다)
@@ -529,17 +528,8 @@ def _표줄들(줄, i):
         return 표들, i
 
 
-모션폴더 = "모션"                 # 레터모션.py 가 영상(mp4 · gif · 포스터)을 내는 레터 곁 폴더 — 국내 플랫폼사 · 메일 · SNS 용. 웹 레터는 영상을 쓰지 않는다(v4e)
-자산 = os.path.join(여기, "자산")
-애니메 = "anime-4.5.0.umd.min.js"        # Anime.js v4.5.0(MIT, 2026-06-22) — 받은 배포 파일 그대로(머리말에 라이선스). 레터는 한 장으로 서야 해 인라인으로 싣는다
 
 
-def 모션만(아이디):
-    """옛 표지(「<!-- 모션:X -->」 — 그림 없이 따로 서는 모션). v4e 부터 웹은 영상을 쓰지 않아 아무것도 내지 않는다."""
-    return ""
-
-
-웹모션 = False                    # 레터 v27 — 웹 레터 본편에서 「순서대로 보기」 · 장면 재생 · 「주가」 슬라이더를 뺀다(영상은 `레터모션.py`)
 인쇄표한도 = 12                   # 그림의 숫자표가 이 줄 수 이하면 인쇄본에 펼쳐 싣는다(1막 궤적처럼 긴 표는 접힌 채)
 인쇄표종류 = ("길", "계단")         # 그림에 숫자가 다 찍히지 않는 그림만(그림 2 「자」 · 시계 · 신호는 그림의 글에 값이 있다)
 전치열 = 6                        # 인쇄용 숫자표의 열이 이보다 많으면 돌려 세운다(용지 밖으로 잘리지 않게 · 그림 곁 단에 들게)
@@ -563,13 +553,11 @@ def _출처줄(종류, 표들, 출처, 제목=""):
     return '<p class="viz-src">%s</p>' % 이스케이프(말)
 
 
-def 그림(종류, 제목, 표들, 모션=None, 출처=None, 부록=False):
+def 그림(종류, 제목, 표들, 출처=None, 부록=False):
     """그림 표지 블록 → HTML(figure). 그림이 못 서면 표만.
     v4e — 두 판 그림(레터그림.두판: 가치 · 길 · 자 · 토네이도)은 넓은 판(데스크톱 560px)과 좁은 판(휴대폰)을 함께 싣고 화면 폭으로 고른다(인쇄는 넓은 판).
-    모션 표지가 있고 `레터모션.웹계획` 이 장면을 세우면 시간표(영상과 같은 단계 목록 — 한 출처)를 JSON 으로 싣는다. 처음엔 완성된 정적 그림이고,
-    「순서대로 보기」 를 눌렀을 때만 스크립트(Anime.js)가 같은 SVG 의 속성을 움직인다. 스크립트가 없거나 줄인 움직임 · 인쇄면 정적 그림 그대로.
-    레터 v27 — 본편 그림은 누르지 않고 다 보인다: 「그림의 숫자」 접힘 · 인쇄 단 · 모션 시간표를 싣지 않는다(그 숫자는 같은
-    블록의 「가정과 결과」 표에 있다). 부록 그림은 검증 자료라 접힌 숫자표를 둔다(모션은 없다). 영상은 `레터모션.py` 가 따로 굽는다."""
+    그림은 정적이다. 본편 그림은 「그림의 숫자」 접힘 · 인쇄 단을 싣지 않는다(그 숫자는 같은 블록의 「가정과 결과」 표에 있다).
+    부록 그림은 검증 자료라 접힌 숫자표를 둔다."""
     f = 레터그림.그림들.get(종류)
     표2 = [(m, r) for m, r, _b in 표들]
     제 = re.sub(r"\*", "", 제목)
@@ -591,123 +579,8 @@ def 그림(종류, 제목, 표들, 모션=None, 출처=None, 부록=False):
         인쇄 = True
     갈 = "viz-fig viz-%s%s" % (종류, " has-print" if 인쇄 else "")
     줄 = _출처줄(종류, 표들, 출처, 제목)
-    계획 = None
-    if 모션 and 웹모션:                                     # v27 7단계 — 웹 레터는 움직이지 않는다(웹모션 거짓). 표지는 영상용으로 남는다
-        import 레터모션                                    # noqa: PLC0415 — 레터모션이 이 모듈을 부른다(늦게 부른다)
-        계획 = 레터모션.웹계획(종류, 표2, 제)
-    if 계획:
-        계획 = dict(계획, 장면=모션)
-        js = json.dumps(계획, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-        return ('<figure class="%s motion-fig" data-motion="%s"><figcaption>%s</figcaption>%s%s<script type="application/json" class="motion-plan">%s</script>'
-                '%s</figure>') % (갈, 이스케이프(모션), 인라인(제목), 그, 줄, js, 접힘)
     return '<figure class="%s"><figcaption>%s</figcaption>%s%s%s</figure>' % (갈, 인라인(제목), 그, 줄, 접힘)
 
-
-def 모션JS():
-    """웹 모션 — Anime.js(인라인) 의 타임라인을 시계로 쓰고, 그 순간의 키 진행(시간표 · 이징 = 영상과 같은 단계 목록)으로 data-m 주석을 칠한다.
-    규칙: 자동 재생 없음 · 처음엔 완성 그림 · 「순서대로 보기」 를 누를 때만 · 한 번에 한 장면(다른 장면을 시작하면
-    재생 중이던 장면은 완성 그림으로) · 단계형(가치 — 「다음 ▸ 1/4」 · 이전 · 키보드 ← → · Esc) · 재생형(멈춤 · 이어 보기 · 다시 보기 · Esc).
-    줄인 움직임이면 단추를 달지 않는다(바뀌면 완성 그림으로 걷는다). 인쇄 직전에는 완성 그림으로. 그림이 화면에 있으면 「맨 위로」 를 숨긴다.
-    v4f(「자리 고정」) — 주 단추(순서대로 보기 · 다음 · 멈춤 · 다시 보기)는 늘 줄의 오른쪽 끝이다. 「완성 그림」 · 「이전」 · 단계 점은
-    그 왼쪽에 서고 사라져도 주 단추가 움직이지 않는다."""
-    try:
-        라 = io.open(os.path.join(자산, 애니메), encoding="utf-8").read()
-    except OSError:
-        return ""
-    if "</script" in 라.lower():
-        raise SystemExit("라이브러리 글에 </script 가 있어 인라인으로 실을 수 없다")
-    return "<script>\n" + 라.strip() + "\n</script>\n" + 모션제어
-# 모션 제어(레터 자체 스크립트) — 진행 적용 규칙은 `레터그림판.진행적용` 과 같다(같은 속성의 주석은 차례대로, 시작한 마지막 주석의 값, 다 끝나면 원래 속성).
-모션제어 = """<script>(function(){
-var A=window.anime,F=[].slice.call(document.querySelectorAll('figure.motion-fig'));
-if(!F.length||!A||!A.createTimeline||!A.eases)return;
-var RM=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):null;
-if(RM&&RM.matches)return;
-var EZ={'삼차':A.eases.inOutCubic,'선형':A.eases.linear,'삼차_들어감':A.eases.inCubic,'삼차_나감':A.eases.outCubic};
-var IC={play:'M1.5 .5 9.5 5 1.5 9.5Z',pause:'M1 .5h3v9H1zM6 .5h3v9H6z',next:'M1.5 .5 9.5 5 1.5 9.5Z',prev:'M8.5 .5.5 5 8.5 9.5Z',
- again:'M5 .6a4.4 4.4 0 1 0 4.4 4.4H8a3 3 0 1 1-1-2.2L5.6 4.2H9.6V.2L8 1.8A4.4 4.4 0 0 0 5 .6Z',end:'M.5 .5h9v9h-9z'};
-function ic(n){return '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="'+IC[n]+'"/></svg>';}
-var live=null,all=[];
-function grab(f){return [].slice.call(f.querySelectorAll('[data-m]')).map(function(el){var g={},o=[];
- JSON.parse(el.getAttribute('data-m')).forEach(function(w){if(!g[w[1]]){g[w[1]]=[];o.push(w[1]);}g[w[1]].push(w);});
- return {el:el,g:o.map(function(a){return {a:a,t:g[a],o:el.getAttribute(a)};})};});}
-function paint(E,P){E.forEach(function(x){x.g.forEach(function(r){var v=r.t[0][2],d=true;
- r.t.forEach(function(w){var p=P[w[0]];if(p==null)p=1;if(p>0)v=w[2]+(w[3]-w[2])*p;if(p<1)d=false;});
- if(d){if(r.o===null)x.el.removeAttribute(r.a);else x.el.setAttribute(r.a,r.o);}else x.el.setAttribute(r.a,String(Math.round(v*1000)/1000));});});}
-function prog(plan,t){var P={};plan.키.forEach(function(k){var u;if(k.e<=k.s)u=t>=k.s?1:0;else u=(t-k.s)/(k.e-k.s);
- P[k.k]=u<=0?0:(u>=1?1:(EZ[k.이징]||EZ['선형'])(u));});return P;}
-function Ctl(f){
- var me=this,plan=JSON.parse(f.querySelector('script.motion-plan').textContent),E=grab(f),T=plan.초,M=plan.마디||[],step=plan.방식==='단계'&&M.length>1;
- var head={t:T},stopAt=null,at=0,st='idle',played=false;
- var tl=A.createTimeline({autoplay:false,onUpdate:function(){draw(head.t);},onComplete:function(){if(st==='play'){played=true;me.finish();}}});
- tl.add(head,{t:[0,T],duration:T*1000,ease:'linear'},0);
- var bar=document.createElement('div');bar.className='motion-ctl';bar.setAttribute('role','group');bar.setAttribute('aria-label','그림 순서대로 보기');
- var bPrev=btn('prev'),bMain=btn('main'),bEnd=btn('end'),dots=document.createElement('span'),say=document.createElement('span');
- dots.className='m-dots';dots.setAttribute('aria-hidden','true');say.className='m-say';say.setAttribute('aria-live','polite');
- if(step){for(var i=0;i<M.length;i++)dots.appendChild(document.createElement('i'));bar.appendChild(bPrev);bar.appendChild(dots);}
- bar.appendChild(bEnd);bar.appendChild(bMain);bar.appendChild(say);
- var svgs=f.querySelectorAll('svg.viz');svgs[svgs.length-1].insertAdjacentElement('afterend',bar);
- function btn(n){var b=document.createElement('button');b.type='button';b.className='m-'+n;return b;}
- function set(b,i,t,al){b.innerHTML=ic(i)+'<span>'+t+'</span>';if(al)b.setAttribute('aria-label',al);else b.removeAttribute('aria-label');}
- function ui(){
-  var n=M.length;
-  if(st==='idle'){set(bMain,played?'again':'play',(played?'다시 보기':'순서대로 보기')+' · '+(step?(n+'단계'):(Math.round(T)+'초')));bEnd.hidden=true;bPrev.hidden=true;dots.hidden=true;}
-  else if(step){bPrev.hidden=false;dots.hidden=false;bEnd.hidden=false;set(bPrev,'prev','이전','이전 단계');bPrev.disabled=at<=0&&st!=='play';
-   if(at>=n&&st!=='play')set(bMain,'again','처음부터');else set(bMain,'next','다음 '+Math.min(at+1,n)+'/'+n,'다음 단계 '+Math.min(at+1,n)+' / '+n);
-   set(bEnd,'end','완성 그림');[].forEach.call(dots.children,function(d,i){d.className=i<at?'on':'';});}
-  else{bEnd.hidden=false;set(bEnd,'end','완성 그림');if(st==='play')set(bMain,'pause','멈춤');else set(bMain,'play','이어 보기');}
- }
- function draw(t){if(st==='idle')return;paint(E,prog(plan,t));if(stopAt!=null&&t>=stopAt-1e-6){var s=stopAt;stopAt=null;tl.pause();head.t=s;paint(E,prog(plan,s));st='step';ui();}}
- function take(){if(live&&live!==me)live.finish();live=me;}
- function go(from,to){take();stopAt=to;st='play';head.t=from;paint(E,prog(plan,from));tl.seek(from*1000);ui();tl.play();}
- me.finish=function(){st='idle';tl.pause();stopAt=null;head.t=T;paint(E,{});at=0;if(live===me)live=null;ui();};
- function next(){if(!step)return;if(st==='play')return;if(at>=M.length){at=0;say.textContent='처음 상태';enter();return;}
-  var k=at;at+=1;say.textContent=at+'/'+M.length+' 단계';go(M[k][0],M[k][1]);}
- function enter(){take();st='step';at=0;stopAt=null;tl.pause();head.t=M[0][0];paint(E,prog(plan,M[0][0]));ui();}
- function prev(){if(!step)return;tl.pause();stopAt=null;at=Math.max(0,at-1);var t=at>0?M[at-1][1]:M[0][0];head.t=t;paint(E,prog(plan,t));st='step';ui();
-  say.textContent=at>0?(at+'/'+M.length+' 단계'):'처음 상태';}
- bMain.addEventListener('click',function(){
-  if(step){if(st==='idle'){enter();say.textContent='처음 상태 — 다음 단추로 넘긴다';}else next();return;}
-  if(st==='idle'){take();go(0,null);}else if(st==='play'){tl.pause();st='pause';ui();}else{take();st='play';ui();tl.play();}});
- bPrev.addEventListener('click',prev);bEnd.addEventListener('click',function(){me.finish();bMain.focus();});
- bar.addEventListener('keydown',function(e){if(e.key==='Escape'){me.finish();bMain.focus();e.preventDefault();}
-  else if(step&&st!=='idle'&&e.key==='ArrowRight'){next();e.preventDefault();}else if(step&&st!=='idle'&&e.key==='ArrowLeft'){prev();e.preventDefault();}});
- me.drop=function(){me.finish();bar.remove();};
- paint(E,{});ui();
-}
-F.forEach(function(f){try{all.push(new Ctl(f));}catch(e){}});
-window.addEventListener('beforeprint',function(){if(live)live.finish();});
-if(RM&&RM.addEventListener)RM.addEventListener('change',function(e){if(e.matches)all.forEach(function(c){c.drop();});});
-var top=document.querySelector('.to-top');
-if(top&&'IntersectionObserver' in window){var on=new Set();var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)on.add(e.target);else on.delete(e.target);});
- top.classList.toggle('motion-near',on.size>0);});F.forEach(function(f){io.observe(f);});}
-})();</script>"""
-
-# 단계 — 격자 칸에서만 서는 주가 단계(v4f · 웹판 2단계): svg[data-steps](`레터그림본편.곡선`)마다 범위 단추 하나 · 칸을 옮기면
-# 세로 표시선과 구분마다의 점이 그 칸으로 가고 그 칸의 글(표의 칸 그대로 — 보간 없음)을 읽어 준다. 움직임이 없어 줄인 움직임에서도 쓴다.
-# 읽어 주는 말은 data-steps 의 「말」(곡선의 세로축이 무엇인가: 증가율 경로 판은 「전제한 영구기간 영업이익률」)이고, 없으면
-# 「전제한 정상 수준」(수준 경로 판). 「말」 이 있고 계열이 하나면 계열 이름을 되풀이하지 않는다.
-# 스크립트가 없거나 인쇄면 정적 그림 그대로(CSS 가 단추와 표시를 숨긴다).
-단계JS = """<script>(function(){
-var NS='http://www.w3.org/2000/svg';
-[].slice.call(document.querySelectorAll('svg.viz[data-steps]')).forEach(function(svg,j){try{
- var d=JSON.parse(svg.getAttribute('data-steps')),n=d.x.length;if(n<2)return;
- var g=document.createElementNS(NS,'g');g.setAttribute('class','vz-step-mark');g.setAttribute('aria-hidden','true');
- var ln=document.createElementNS(NS,'line');ln.setAttribute('class','vz-step-line');ln.setAttribute('y1',d['위']);ln.setAttribute('y2',d['아래']);g.appendChild(ln);
- var dots=d['구분'].map(function(_n,k){var c=document.createElementNS(NS,'circle');c.setAttribute('r','4.5');c.setAttribute('class','vz-step-dot vz-step-dot'+(k%3+1));g.appendChild(c);return c;});
- svg.appendChild(g);
- var box=document.createElement('div');box.className='step-ctl';
- var lab=document.createElement('label'),inp=document.createElement('input'),out=document.createElement('output');
- inp.type='range';inp.min='0';inp.max=String(n-1);inp.step='1';inp.id='step-'+j;out.setAttribute('for',inp.id);out.setAttribute('aria-live','polite');
- lab.appendChild(document.createTextNode('주가'));lab.appendChild(inp);box.appendChild(lab);box.appendChild(out);
- svg.insertAdjacentElement('afterend',box);
- function set(i){var x=d.x[i];ln.setAttribute('x1',x);ln.setAttribute('x2',x);
-  dots.forEach(function(c,k){var y=d.y[i][k];if(y==null){c.setAttribute('visibility','hidden');}else{c.removeAttribute('visibility');c.setAttribute('cx',x);c.setAttribute('cy',y);}});
-  var t='주가 '+d['가격'][i]+'일 때 '+(d['말']||'전제한 정상 수준')+': '+d['구분'].map(function(nm,k){return (d['말']&&d['구분'].length<2)?d['값'][i][k]:nm+' '+d['값'][i][k];}).join(' · ');
-  out.textContent=t;inp.setAttribute('aria-valuetext',t);}
- inp.value=String(d['처음']||0);set(+inp.value);inp.addEventListener('input',function(){set(+inp.value);});
-}catch(e){}});
-})();</script>"""
 
 # 화면 — 넘치는 표 넓히기 · 넘침 그림자, 읽은 만큼 막대, 맨 위로, 옆 목차의 지금 자리, 부록 펼치기(바로가기 · 인쇄)
 화면JS = """<script>(function(){
@@ -802,19 +675,15 @@ def 변환(원문, 정보=None):
     while i < len(줄):
         L = 줄[i]
         S = L.strip()
-        m = re.match(r"^<!--\s*모션:([A-Z][A-Za-z0-9]*)\s*-->$", S)
-        if m:                                                # R1c 옛 표지 — v4e 부터 아무것도 내지 않는다
-            i += 1
-            continue
-        m = re.match(r"^<!--\s*그림:(\S+)(?:\s*·\s*모션:([A-Z][A-Za-z0-9]*))?\s*-->$", S)
-        if m:                                                # R1b — 그림 표지: 굵은 제목 한 줄 + 표들(R1c — 짝 모션)
+        m = re.match(r"^<!--\s*그림:(\S+)(?:\s*·\s*모션:[A-Z][A-Za-z0-9]*)?\s*-->$", S)
+        if m:                                                # R1b — 그림 표지: 굵은 제목 한 줄 + 표들(옛 초안의 「· 모션:X」 꼬리도 읽는다)
             i += 1
             제목 = ""
             if i < len(줄) and 줄[i].strip() and not 줄[i].strip().startswith("|"):
                 제목 = 줄[i].strip()
                 i += 1
             표들, i = _표줄들(줄, i)
-            나.append(그림(m.group(1), 제목, 표들, m.group(2), 정보.get("출처"), 부록=부록))
+            나.append(그림(m.group(1), 제목, 표들, 정보.get("출처"), 부록=부록))
             continue
         if re.match(r"^<!--.*-->$", S):                       # 그 밖의 표지(합본:3분과같음 따위)는 주석 그대로(글로 찍지 않는다)
             나.append(S)
@@ -1063,10 +932,10 @@ def 문서(원문, 제목=None, 견본=False, 삼분=False):
         머리들 = [(1, "삼분", "3분 레터", None)] + 머리들
     옆 = _옆목차(머리들)
     m요 = None if (삼분 or "\n## 3분 레터" in 원문) else re.search(r"\[3분 레터\]\(([^)\s/:#]+\.html)\)", 원문)
-    if m요:                                                  # 본편만 낸 파일: 옆 목차의 「3분 레터」 는 따로 낸 요약본 파일로
+    if m요:                                                  # 본편에 3분 레터가 없고 요약본 링크만 있으면: 옆 목차를 그 파일로
         옆 = 옆.replace('<a href="#삼분">3분 레터</a>', '<a href="%s">3분 레터(요약본)</a>' % m요.group(1), 1)
-    # v27 — 본편에 누르는 요소를 두지 않는다: 모션 재생 · 「주가」 슬라이더(곡선 그림은 정적 눈금 그림이 완성본) 스크립트를 싣지 않는다
-    스 = (모션JS() if 'class="motion-plan"' in 본문 else "") + ((단계JS if " data-steps=" in 본문 else "") if 웹모션 else "") + 화면JS + "\n"
+    # 본편에 누르는 요소를 두지 않는다(그림은 정적 완성본). 화면 스크립트만 싣는다
+    스 = 화면JS + "\n"
     몸 = ('<body%s>\n<a class="skip" href="#본문">본문으로 건너뛰기</a>\n<div class="progress" aria-hidden="true"><span></span></div>\n%s'
           '<main id="본문" tabindex="-1">\n<div class="wrap%s">\n%s\n</div>\n</main>\n<a class="to-top" href="#본문">맨 위로</a>\n%s</body>\n</html>\n') % (
         (' class="%s"' % 갈) if 갈 else "", 옆, " three" if 삼분 else "", 본문, 스)

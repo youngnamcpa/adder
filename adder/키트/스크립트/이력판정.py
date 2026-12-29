@@ -666,9 +666,12 @@ def 종료판정(결과):
 def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="감사받은 연간 해 수 · 경로 · 구조 블록 경계 · 참고 이력 → 「이력판정/1」")
     ap.add_argument("--raw", default=os.path.join(os.path.dirname(여기), "_raw"), help="받아 둔 원천 폴더(기본: 키트의 _raw)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--재무기준일", dest="기준일", default=None,
-                    help="재무기준일 F YYYY-MM-DD(평가기준일 전에 제출된 마지막 분기말 · 옛 이름 --기준일 은 지금 뜻 그대로)")
-    ap.add_argument("--평가기준일", default=None, help="평가기준일 T YYYY-MM-DD — 산출 머리에만 적는다(판정은 바꾸지 않는다)")
+                    help="재무기준일 F YYYY-MM-DD(평가기준일 전에 제출된 마지막 분기말 · 옛 이름 --기준일 은 지금 뜻 그대로)", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--평가기준일", default=None, help="평가기준일 T YYYY-MM-DD — 산출 머리에만 적는다(판정은 바꾸지 않는다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
     ap.add_argument("--시장", choices=("KR", "US"), default=None, help="없으면 _raw 의 파일로 짐작")
     ap.add_argument("--앵커에보태기", action="store_true", help="감사연간 가운데 정기 앵커에 없는 해를 앵커 파일에 보탠다(고치기 전 판 보존)")

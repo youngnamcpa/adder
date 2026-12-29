@@ -9,7 +9,7 @@
 보통주 수(ADS 배율 미확정)에 ADS 종가를 그대로
 곱해 세웠다 — 실제의 5배다. 그 회차는 규모대 밖이라 결론이 안 바뀌었지만,
 밴드 경계에 걸친 후보였다면 표본이 조용히 어긋났다. **이 스크립트가 나온 뒤로
-시가총액을 손으로 곱해 만드는 것을 금지한다**(유사기업-선정 스킬).
+시가총액을 손으로 곱해 만드는 것을 금지한다**.
 
 **컷의 기준(밴드)은 이 스크립트의 소유가 아니다** — 값을 보기 전에 회차가 선언하고,
 여기는 선언된 밴드를 받아 판정만 한다. 밴드 없이 돌리면 조립표만 쓰고 판정은 비운다.
@@ -294,7 +294,10 @@ def main() -> None:
     ap.add_argument("--명단", default="1차통과.json",
                     help="[{'티커': ...}] 꼴 파일 (캐시 폴더 기준 상대경로 허용)")
     ap.add_argument("--tickers", default=None, help="티커를 쉼표로 직접")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD", type=_날짜인자.인자형("iso"))
     ap.add_argument("--대상", required=True, help="대상회사 티커")
     ap.add_argument("--대상주식수", type=float, default=None,
                     help="대상 유통주식수. 없으면 캐시의 대상.json 에서 읽는다")

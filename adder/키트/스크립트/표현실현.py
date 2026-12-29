@@ -87,10 +87,6 @@ def 정규(s):
     return re.sub(r"\s+", " ", (s or "").replace("&cr;", " ")).strip()
 
 
-def 무공백(s):
-    return re.sub(r"\s+", "", (s or "").replace("&cr;", ""))
-
-
 def 키꼴(표현):
     return re.sub(r"[\s\-·]", "", (표현 or "").strip()).lower()
 

@@ -490,16 +490,6 @@ _영업코드 = _앵읽.영업코드
 _금융매출이름 = _앵읽.금융매출이름
 
 
-def _한해값(items, 이름들):
-    """손익 항목에서 한 계정을 뽑는다(이름은 맞춘 꼴로 — 「Ⅰ.매출액」 = 「매출액」). 못 구하면 None(0 으로 메우지 않는다)."""
-    return _앵읽.이름값(items, 이름들)[0]
-
-
-def _한해값코드(items, 코드들):
-    """`_한해값` 과 같되 계정명이 아니라 표준계정코드(`account_id`)로 찾는다."""
-    return _앵읽.코드값(items, 코드들)[0]
-
-
 def _매출한해(items):
     """매출을 뽑되 **무엇으로 잡았는지 함께 낸다** — `(값, 어느이름, 금융업이냐)`. 이름(맞춘 꼴) → 표준계정코드 → 금융업 계정 차례.
     금융업 계정으로 잡히면 세 번째 값이 True 다 — **값이 잡혔다고 DCF 가 되는 것이 아니므로** 부르는 쪽이 그 사실을 관문에 올려야 한다."""
@@ -1418,11 +1408,14 @@ def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--찾기", help="회사명 부분일치로 고유번호 찾기")
     ap.add_argument("--회사", help="고유번호(8자리)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--재무기준일", dest="기준일",
                     help="재무기준일 F YYYY-MM-DD — 받을 정기보고서 · 재무 · 원문 · 신고서 창의 날(평가기준일 전에 제출된 마지막 분기말). "
-                         "옛 이름 --기준일 은 지금 뜻 그대로다")
+                         "옛 이름 --기준일 은 지금 뜻 그대로다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--평가기준일", default=None,
-                    help="평가기준일 T YYYY-MM-DD(분석일) — 받기는 바꾸지 않는다. 수시공시 창의 끝 · 재무기준일 점검(경보)에만 쓴다")
+                    help="평가기준일 T YYYY-MM-DD(분석일) — 받기는 바꾸지 않는다. 수시공시 창의 끝 · 재무기준일 점검(경보)에만 쓴다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
     ap.add_argument("--해수", type=int, default=4,
                     help="제출이력을 몇 해 거슬러 받을지. **앵커는 이것으로 정하지 않는다** — "

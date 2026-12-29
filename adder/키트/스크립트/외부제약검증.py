@@ -331,8 +331,6 @@ def main(argv=None):
         print("  → 위반 %d · 경고 %d%s" % (len(위), len(경), "" if 위 else " · 통과"))
         if 위:
             rc = max(rc, 1)
-            import 발동장부 as _발                                  # noqa: PLC0415  다시 돌리기 셈(상한 다시돌기상한)
-            print("  " + _발.갈래고리(_발.raw찾기(p), "외부제약검증", "D", "위반 %d건: %s" % (len(위), " · ".join(x[0] for x in 위[:6]))))
     if rc == 1:
         print("\n**형식 위반이 있습니다.** 붓기·레터가 받기 전에 고치십시오 — 규약은 .claude/갈래/D_외부제약.md 「산출물」 절")
     return rc

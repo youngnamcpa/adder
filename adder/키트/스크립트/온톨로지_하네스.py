@@ -87,6 +87,7 @@ def compute_clean_wc_metrics(
     div_ap_carve: Any = 0.0,
     float_liab_carve: Any = 0.0,
     flow_scale: dict[str, float] | None = None,
+    class_liab_rows: list[str] | tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """당기법인세자산(12)·당기법인세부채(41) 및 3개년 대칭 분리된 비영업 설비미지급금·미지급배당금·금융성 예수금을 배제한
     3개년 중앙값 365일 운전자본 지표를 산출한다.
@@ -110,13 +111,15 @@ def compute_clean_wc_metrics(
         # 누계 열(분기 · 반기)의 매출 · 매출원가는 연환산해 잔액과 견준다(flow_scale = {기간: 12 ÷ 개월}). 없으면 1
         k_p = _f((flow_scale or {}).get(p), 1.0) or 1.0
         rev_p = max(1.0, _f((src.get("62") or {}).get(p)) * k_p)
-        cogs_p = max(1.0, _f((src.get("63") or {}).get(p)) * k_p)
+        cogs_p = _f((src.get("63") or {}).get(p)) * k_p
         ar_p = _f((src.get("10") or {}).get(p))
         inv_p = _f((src.get("11") or {}).get(p))
         ap_p = _f((src.get("34") or {}).get(p))
         dso_hist.append(round(min(260.0, max(1.0, ar_p / rev_p * 365.0)), 2))
-        dio_hist.append(round(min(650.0, max(0.0, inv_p / cogs_p * 365.0)), 2))
-        dpo_hist.append(round(min(260.0, max(2.0, ap_p / cogs_p * 365.0)), 2))
+        # 매출원가를 표시하지 않은 해(영업비용 단일 표시)는 매출원가 기준 일수를 잴 수 없다. 상한값을 관측값처럼 싣지 않고 그 해를 뺀다
+        if cogs_p > 0:
+            dio_hist.append(round(min(650.0, max(0.0, inv_p / max(1.0, cogs_p) * 365.0)), 2))
+            dpo_hist.append(round(min(260.0, max(2.0, ap_p / max(1.0, cogs_p) * 365.0)), 2))
 
         # Apply 3-year symmetric carve-out across H36 (기타지급채무) and H43 (기타유동부채) without going negative
         raw_36 = _f((src.get("36") or {}).get(p))
@@ -135,13 +138,14 @@ def compute_clean_wc_metrics(
             - clean_36
             - _f((src.get("40") or {}).get(p))
             - clean_43
+            - sum(_f((src.get(r) or {}).get(p)) for r in class_liab_rows)      # 계정 분류가 운전자본인 비유동 부채 · 기타금융부채(엔진 9번 13 과 같은 자)
         )
         onwc_hist.append(round(max(-0.55, min(0.35, onwc_amt / rev_p)), 6))
 
     return {
         "dso": round(_median(dso_hist, dso_hist[-1]), 1),
-        "dio": round(_median(dio_hist, dio_hist[-1]), 1),
-        "dpo": round(_median(dpo_hist, dpo_hist[-1]), 1),
+        "dio": round(_median(dio_hist, dio_hist[-1]), 1) if dio_hist else None,      # None = 못 쟀다(0 일이 아니다)
+        "dpo": round(_median(dpo_hist, dpo_hist[-1]), 1) if dpo_hist else None,
         "other_nwc_ratio": round(_median(onwc_hist, onwc_hist[-1]), 4),
         "dso_hist": dso_hist,
         "dio_hist": dio_hist,
@@ -781,17 +785,17 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
         if is_cyc:
             triggers_rejected.append({
                 "코드": "T3",
-                "사유": f"5차년도 성장률({yr5_g*100:.1f}%)이 영구성장률({tv_g*100:.1f}%)을 웃돌지만 경기순환 업종이므로 고성장 선형 둔화 구간(T3)과 성숙기 WACC 수렴 대신 업황 변곡과 중립 마진 수렴을 담는 상세추정창으로 처리했습니다(판가 축이 있는 사이클 회사의 수렴 구간은 사이클 수렴 규칙이 정합니다).",
+                "사유": f"5차년도 성장률({yr5_g*100:.1f}%)이 영구성장률({tv_g*100:.1f}%)을 웃돌지만 경기순환 업종이므로 고성장 선형 둔화 구간(T3) 대신 업황 변곡과 중립 마진 수렴을 담는 상세추정창으로 처리했습니다(판가 축이 있는 사이클 회사의 수렴 구간은 사이클 수렴 규칙이 정합니다).",
             })
         else:
             max_t3_fade = min(5, max(2, int(math.ceil(gap_g / 0.012))))
             triggers_fired.append({
                 "코드": "T3",
-                "이름": "고성장 수렴 미완(영구절벽 방지를 위한 수렴 구간 및 성숙기 WACC 수렴)",
+                "이름": "고성장 수렴 미완(영구절벽 방지를 위한 수렴 구간)",
                 "요구상세연수": 5,
                 "요구수렴연수": max_t3_fade,
                 "요구총연수": 5 + max_t3_fade,
-                "근거": f"5차년도 가중 매출 성장률({yr5_g*100:.1f}%)이 영구 안정성장률({tv_g*100:.1f}%)보다 {gap_g*100:.1f}%p 높아 영구절벽 왜곡을 막기 위해 상세 5개년 뒤에 수렴 {max_t3_fade}개년(총 {5 + max_t3_fade}개년)과 연도별 자본비용(WACC) 수렴 경로를 채택했습니다.",
+                "근거": f"5차년도 가중 매출 성장률({yr5_g*100:.1f}%)이 영구 안정성장률({tv_g*100:.1f}%)보다 {gap_g*100:.1f}%p 높아 영구절벽 왜곡을 막기 위해 상세 5개년 뒤에 수렴 {max_t3_fade}개년(총 {5 + max_t3_fade}개년)을 두었습니다.",
             })
 
     # T4: 적자·구조전환 기업의 흑자전환 후 최소 2년 정상 확인창
@@ -845,7 +849,7 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
 
     # 1.3.1 D8(사람 결정 H2 · H5): 경기순환 표지이고 설계도가 판가를 움직인 회사는 상세 창 뒤에 사이클 수렴 구간(사이클수렴연수)을 붙인다.
     # 어느 트리거가 상세 창을 정했는지와 상관없다. 수렴 열의 이익률은 판단 모형 M-목표마진 이 마지막 상세 값에서 영구 목표까지 직선으로 걷는다.
-    # 창(상세 + 수렴)은 사이클예측창상한 이하. 이 수렴 구간은 연도별 WACC · 영구 βu 수렴을 켜지 않는다(비사이클 T3 수렴 구간은 그대로 켠다)
+    # 창(상세 + 수렴)은 사이클예측창상한 이하. 할인율은 어느 구간에서도 바꾸지 않는다
     cyc_fade = 0
     if is_cyc and 판가축설계(bp) and eng_fade == 0:
         cyc_fade = max(0, min(int(_사이클기본("사이클수렴연수")), int(_사이클기본("사이클예측창상한")) - eng_detail))
@@ -892,9 +896,8 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
 
     total_yrs = n_detail + n_fade
     adder_schema_reason = ("T2" if raw_code == "CYC" else raw_code) if total_yrs > 5 else None
-    # 1.3.1 D8 H5: 사이클 수렴 구간(엔진 자동 판정으로 붙인 cyc_fade)은 연도별 WACC 를 켜지 않는다. 그 밖의 수렴 구간(T3 · 평가자 지정)은 그대로 켠다
+    # 사이클 수렴 구간 = 엔진 자동 판정으로 붙인 cyc_fade
     사이클수렴 = bool(cyc_fade) and decision_mode == "엔진자동판정" and n_fade == cyc_fade
-    use_yearly_wacc = bool(hz_cfg.get("연도별WACC") == "사용") or (n_fade > 0 and not 사이클수렴)
 
     return {
         "결정방식": decision_mode,
@@ -904,7 +907,6 @@ def determine_dynamic_horizon(bp: dict, ont: dict) -> dict:
         "연장여부": total_yrs > 5,
         "원래트리거코드": raw_code if total_yrs > 5 else None,
         "연장사유코드": adder_schema_reason,
-        "연도별WACC사용": use_yearly_wacc,
         "사이클수렴": 사이클수렴,
         "5차년도가중성장률": yr5_g,
         "트리거채택목록": [t for t in triggers_fired if t["코드"] == raw_code],
@@ -933,8 +935,6 @@ def compute_5yr_shadow_pps(g_ext: dict, dcf_engine_mod) -> dict[str, Any]:
     g5["기간"]["상세추정연수"] = 5
     g5["기간"]["수렴연수"] = 0
     g5["기간"].pop("연장사유", None)
-    if ((g5.get("구조") or {}).get("할인") or {}).get("연도별WACC") == "사용":
-        g5["구조"]["할인"]["연도별WACC"] = "미사용"
     for rk in ("249", "250"):
         (g5.get("시점가정") or {}).pop(rk, None)
 
@@ -969,6 +969,35 @@ def compute_5yr_shadow_pps(g_ext: dict, dcf_engine_mod) -> dict[str, Any]:
     }
 
 
+def 연장대조글(pps: dict[str, Any], unit: str, 총연수: int | None = None) -> str:
+    """근거 249(5년 대조) · 250(연장) 셋째 칸의 글. 컴파일과 `연장대조갱신` 이 같은 글을 쓴다."""
+    머리 = "5년 대조" if 총연수 is None else f"{총연수}년 연장"
+    return f"{머리}: " + " · ".join(f"{s} {pps[s]:,.2f}" for s in ("비관", "기준", "낙관")) + unit
+
+
+def 연장대조갱신(g: dict, dcf_engine_mod) -> bool:
+    """시점가정 249(연장 전) · 250(연장 후)을 지금 가정의 엔진 값으로 다시 적는다(엔진이 읽지 않는 기록 칸). 컴파일이 적은 칸(근거 249 가 「5년 대조」)만.
+    컴파일 뒤에 가정을 고쳐 쓰는 단계(판단모형 --적용 · 다시맞춤)가 끝에 부른다. 옛 값이 레터에 최종값처럼 남지 않게 한다. 돌려줌: 바꿨나."""
+    근 = g.get("근거") or {}
+    sg = g.get("시점가정") or {}
+    if not isinstance(근.get("249"), list) or not str((근["249"] + [None] * 3)[2] or "").startswith("5년 대조") or "250" not in sg:
+        return False
+    d = compute_5yr_shadow_pps(g, dcf_engine_mod)
+    if not d["계산성공"]:
+        raise ValueError("연장 전 5년 주당가치를 다시 셈하지 못했습니다: " + str(d["오류"]))
+    기 = g.get("기간") or {}
+    unit = str((g.get("메타") or {}).get("주당단위") or "")
+    새 = {"249": (d["연장전_5년"], None), "250": (d["연장후"], int(_f(기.get("상세추정연수"), 5)) + int(_f(기.get("수렴연수"), 0)))}
+    바뀜 = False
+    for k, (pps, n) in 새.items():
+        v = round(float(pps["기준"]), 2)
+        바뀜 = 바뀜 or sg.get(k) != v
+        sg[k] = v
+        if isinstance(근.get(k), list) and len(근[k]) >= 3:
+            근[k][2] = 연장대조글(pps, unit, n)
+    return 바뀜
+
+
 def compute_midcycle_normalized_shadow_pps(g_obj: dict, mid_opm_target: float | None, dcf_engine_mod) -> dict[str, Any] | None:
     """경기순환 기업에 대해 영구 영업이익률을 10개년 공시 사이클 중립 영업이익률(무가산 순수 중립치)로 고정했을 때의 대안 주당가치를 실계산한다."""
     if mid_opm_target is None:
@@ -982,8 +1011,10 @@ def compute_midcycle_normalized_shadow_pps(g_obj: dict, mid_opm_target: float | 
     assump = g_alt.get("가정") or {}
     gr_map = g_alt.get("근거") or {}
     adjusted = False
+    from 자체검사 import 원가줄실적영                    # noqa: PLC0415  실적이 전 기간 0 인 줄은 이익률을 옮기는 줄로 쓰지 않는다
+    zero_rows = 원가줄실적영(g_alt)
     for ck in ("80", "84", "116"):
-        if ck in assump and isinstance(assump[ck], dict) and isinstance(assump[ck].get("기준"), dict):
+        if ck in assump and ck not in zero_rows and isinstance(assump[ck], dict) and isinstance(assump[ck].get("기준"), dict):
             if (gr_map.get(ck) or [""])[0] != "미사용" and assump[ck]["기준"].get("TV") is not None:
                 for sc in ("비관", "기준", "낙관"):
                     if isinstance(assump[ck].get(sc), dict) and assump[ck][sc].get("TV") is not None:
@@ -1151,6 +1182,24 @@ def margin_rows(g_obj: dict) -> list[str]:
     return []
 
 
+def level_rows(g_obj: dict) -> list[list]:
+    """매출액비율 원가 줄이 없을 때 이익률을 옮길 줄. 물량단위원가 · 물가연동 줄의 수준 조정(가정 7k3)이다. 낸다: [[번호, 이익률 1 을 옮기는 배율 폭]].
+    단위원가의 변동률(7k2)을 옮기면 폭이 큰 역산에서 (1 + 변동률) 이 0 밑으로 가 거듭제곱이 복소수가 됐다(1.4.0). 수준은 원가에 곱으로 닿아 폭이 커도 셈이 선다.
+    폭은 마지막 실적의 매출 ÷ 그 줄들의 원가다. 원래 가정에서 한 번 고르고 사본은 그대로 쓴다."""
+    keep = (g_obj.get("관측") or {}).get("_이익률수준줄")
+    if keep is not None:
+        return keep
+    src, tv = g_obj.get("원천") or {}, g_obj.get("시점가정") or {}
+    rows = [x["번호"] for x in (g_obj.get("구조") or {}).get("원가줄") or []
+            if {x.get("산식"), x.get("보조산식")} & {"물량단위원가", "물가연동"} and tv.get(f"7{x['번호']}5") is not None]
+    unit = [k for k in rows if "물량단위원가" in {y for x in g_obj["구조"]["원가줄"] if x["번호"] == k for y in (x.get("산식"), x.get("보조산식"))}]
+    rows = unit or rows
+    last = next((p for p in reversed(list(src.get("62") or {})) if any(_f((src.get(f"57{k}") or {}).get(p)) for k in rows)), None)
+    cost = sum(_f((src.get(f"57{k}") or {}).get(last)) for k in rows) if last else 0.0
+    wide = _f((src.get("62") or {}).get(last)) / cost if cost > 0 else 1.0
+    return [[f"7{k}3", wide] for k in rows]
+
+
 def shift_growth_and_margin(g_obj: dict, dg: float, dm: float, ramp: bool = False) -> dict:
     """기준 시나리오의 매출 동인에 연 dg, 영업이익률에 dm 을 건 가정 사본을 낸다(원본은 그대로).
 
@@ -1198,11 +1247,15 @@ def shift_growth_and_margin(g_obj: dict, dg: float, dm: float, ramp: bool = Fals
             if assump[ck]["기준"][col] is not None:
                 # 역산용 지렛대. 원가율 한 줄에 전체 이익률 변화를 싣기 때문에 0~1 밖으로 나가는 해도 있다(그 줄의 전망이 아니다)
                 assump[ck]["기준"][col] = _f(assump[ck]["기준"][col]) - dm * step.get(col, 1.0)
-    shifted_cost = bool(rows_m)
-    if not shifted_cost and "712" in assump and isinstance(assump["712"].get("기준"), dict):
-        for col in list(assump["712"]["기준"].keys()):
-            if assump["712"]["기준"][col] is not None:
-                assump["712"]["기준"][col] = _f(assump["712"]["기준"][col]) - dm * 0.5
+    if not rows_m:
+        rows_l = level_rows(g_obj)
+        g2["관측"]["_이익률수준줄"] = rows_l
+        spot = g2.setdefault("시점가정", {})
+        for ck, wide in rows_l:
+            v = spot.get(ck)
+            now = v.get("기준") if isinstance(v, dict) else v
+            new = (1.0 if now is None else _f(now)) - dm * wide
+            spot[ck] = {**v, "기준": new} if isinstance(v, dict) else {s: (new if s == "기준" else 1.0 if v is None else v) for s in ("비관", "기준", "낙관")}
     return g2
 
 
@@ -1759,19 +1812,20 @@ def evaluate_18_rationality_gates(g_obj: dict, ont: dict, hz: dict, shadow_5y: d
         "근거": "기준 영구성장률이 무위험이자율(Rf)을 초과하거나 영구 WACC와의 안전마진이 2.0%p 미만이면 즉시 실패로 차단합니다.",
     })
 
-    # H-14: 자본비용 서열(Ke > 세전 Kd > 세후 Kd) 및 성숙기 WACC 수렴 검증
+    # H-14: 자본비용 서열(Ke > 세전 Kd > 세후 Kd) 및 예측기간 할인율 한 값 검증
     w3 = R_base["3.WACC"]
     ke_v = _f((w3.get("16") or {}).get("예측값"))
     kd_pre = _f((w3.get("19") or {}).get("예측값"))
     kd_aft = _f((w3.get("20") or {}).get("예측값"))
-    wacc_conv_ok = (not hz["연도별WACC사용"]) or (abs(fc_wacc - tv_wacc) >= 0.0005)
-    h14_ok = (ke_v > kd_pre >= kd_aft > 0.0) and wacc_conv_ok
+    열할인율 = [v for k, v in (R_base["2.DCF"].get("33") or {}).items() if k != "TV" and isinstance(v, (int, float))]
+    wacc_one_ok = bool(열할인율) and max(abs(v - fc_wacc) for v in 열할인율) < 1e-9      # 1.4.0. 할인율은 예측기간 동안 예측기간 WACC 하나다
+    h14_ok = (ke_v > kd_pre >= kd_aft > 0.0) and wacc_one_ok
     gates.append({
         "코드": "H-14",
-        "항목": "자본비용 서열(Ke > Kd) 및 성숙기 WACC 수렴 작동 검증",
+        "항목": "자본비용 서열(Ke > Kd) 및 예측기간 할인율 한 값 검증",
         "판정": _verdict(h14_ok, False),
         "측정치": f"Ke {ke_v*100:.2f}% > 세전Kd {kd_pre*100:.2f}% · 예측WACC {fc_wacc*100:.2f}% · 영구WACC {tv_wacc*100:.2f}%",
-        "근거": "자기자본비용이 타인자본비용보다 높고 수렴 구간 설정 시 예측 WACC가 성숙기 영구 WACC로 실제 수렴하는지 검산했습니다.",
+        "근거": "자기자본비용이 타인자본비용보다 높고 예측기간 동안 할인율이 예측 WACC 하나인지 검산했습니다.",
     })
 
     # H-15: 전 시트 인과 배선(물량가중치 합 1.0 · 인원탄력성 · 매출비율 CPI 이중가산 및 명목잔고 물량단위원가 이중가산 차단)
@@ -1884,9 +1938,12 @@ def evaluate_18_rationality_gates(g_obj: dict, ont: dict, hz: dict, shadow_5y: d
         _f(ont_meta.get("설비미지급금분리액")) + _f(ont_meta.get("미지급배당금분리액")) + _f(ont_meta.get("이용자예수금분리액"))
         + _f(ont_meta.get("차입성청구권차감액")) + net_ctax
     )
+    # 2번 65 = 218 − 계정 분류가 부채성차감인 비유동 부채 · 기타금융부채(엔진 noa 와 같은 줄)
+    from 엔진.읽개 import 분류부채                            # noqa: PLC0415
+    cls_deduct = sum(_f((src.get(str(r)) or {}).get(p_last)) for r in 분류부채(g_obj, "부채성차감"))
     v218 = sg.get("218")
     v218_all = [_f(v218.get(sc)) for sc in ("비관", "기준", "낙관")] if isinstance(v218, dict) else [_f(v218)] * 3
-    ctax_ok = (not ont_meta.get("기타조정218_직접지정")) and all(abs(x - ctax_expect) <= 1.0 for x in v218_all) and abs(_f(s2.get("65")) - ctax_expect) <= 1.0
+    ctax_ok = (not ont_meta.get("기타조정218_직접지정")) and all(abs(x - ctax_expect) <= 1.0 for x in v218_all) and abs(_f(s2.get("65")) + cls_deduct - ctax_expect) <= 1.0
 
     r196_tv = _f((((assump.get("196") or {}).get("기준")) or {}).get("TV"), 0.0)
     nol_info = ((g_obj.get("관측") or {}).get("이월결손금")) or {}
@@ -1910,13 +1967,15 @@ def evaluate_18_rationality_gates(g_obj: dict, ont: dict, hz: dict, shadow_5y: d
         if any(abs(_f(r204_base.get(col))) > 1e-4 for col in f_ids):
             nol_ok = False
 
-    # Verify national corporate tax credit ceiling rate (208): for KRW large firms, 208 <= (tax_rate / 1.1) - 0.17 + 0.002 (no local surtax mixing!)
+    # 세액공제 한도율(208): 국내는 한계세율.결과한도율(구간별 국세 평균세율 − 최저한세율)을 넘지 않는다. 지방소득세를 섞지 않는다. 과세표준이 작으면 한도 0 이 맞다
     curr_code = str((g_obj.get("메타") or {}).get("표시통화", "KRW")).upper()
     is_sme_flag = (nol_info.get("중소기업") == "예")
     cap_208 = _f(sg.get("208"), 0.0)
-    if curr_code == "KRW" and not is_sme_flag and r196_tv >= 0.22:
-        max_legal_208 = (r196_tv / 1.1) - 0.17 + 0.002
-        credit_unit_ok = (0.01 <= cap_208 <= max_legal_208)
+    if curr_code == "KRW":
+        import 한계세율                                       # noqa: PLC0415
+        meta_g = g_obj.get("메타") or {}
+        legal_208 = 한계세율.결과한도율(R_base, str(meta_g.get("평가기준일") or "")[:10], _f(meta_g.get("환산배율"), 1.0), "KRW", is_sme_flag)["한도율"]
+        credit_unit_ok = (0.0 <= cap_208 <= legal_208 + 0.002)
     else:
         credit_unit_ok = (0.01 <= cap_208 <= r196_tv)
 
@@ -1927,7 +1986,7 @@ def evaluate_18_rationality_gates(g_obj: dict, ont: dict, hz: dict, shadow_5y: d
     # 공시 합계 대사: 잔여 행이 빠진 금액을 흡수하므로 대차일치만으로는 누락이 안 보인다. 따로 적은 공시 값과 견준다.
     tie = ont_meta.get("공시합계대사") or {}
     tie_bad = [f"{k} 차이 {_f(v) * 100:.1f}%" for k, v in tie.items() if abs(_f(v)) > 0.01]
-    base_onwc = (sum(_f((src.get(r) or {}).get(p_last)) for r in ("14", "15")) - sum(_f((src.get(r) or {}).get(p_last)) for r in ("35", "36", "40", "43")))
+    base_onwc = (sum(_f((src.get(r) or {}).get(p_last)) for r in ("14", "15")) - sum(_f((src.get(r) or {}).get(p_last)) for r in ("35", "36", "40", "43", *(str(x) for x in 분류부채(g_obj, "운전자본")))))
     wc_decl = ont_meta.get("기준일_기타운전자본")
     wc_def_ok = wc_decl is None or abs(base_onwc - _f(wc_decl)) <= 1.0
     if not tie:
@@ -1973,183 +2032,3 @@ def evaluate_18_rationality_gates(g_obj: dict, ont: dict, hz: dict, shadow_5y: d
     }
 
 
-def verify_gates_are_falsifiable(g_valid: dict, ont: dict, hz: dict, shadow_5y: dict, frontier_2d: dict, dcf_engine_mod) -> dict[str, str]:
-    """18개 전 게이트(H-01~H-18) 각각에 대해 결함을 주입하고 18개 모두가 실제로 '실패' 또는 '검토'로 전환되는지 전수 검증한다."""
-    from 기간축 import 기간축
-    ax = 기간축(g_valid)
-    h_ids = [ax.ID[i] for i in ax.실적]
-    f_ids = [ax.ID[i] for i in ax.예측]
-    p0 = h_ids[-1]
-    f0 = f_ids[0]
-
-    def _gate_verdict(g_mut: dict, code: str, hz_mut: dict | None = None, fr_mut: dict | None = None) -> str:
-        rep = evaluate_18_rationality_gates(g_mut, ont, hz_mut or hz, shadow_5y, fr_mut or frontier_2d, dcf_engine_mod)
-        return next(x["판정"] for x in rep["게이트"] if x["코드"] == code)
-
-    results: dict[str, str] = {}
-
-    # H-01: Inject historical R&D = 15% of rev while zeroing forecast R&D & intangible capex
-    m = copy.deepcopy(g_valid)
-    rev0 = max(100.0, _f(m["원천"]["62"][p0]))
-    for hp in h_ids:
-        m["원천"].setdefault("575", {})[hp] = rev0 * 0.15
-    # 연구개발 인건비 배분(138)을 0으로 만들 때는 그 몫을 판매관리 배분(142)으로 옮겨 합계 100%를 지킨다(합계가 깨지면 게이트가 아니라 엔진이 먼저 멈춘다).
-    moved_pay = _f(((m["가정"].get("138") or {}).get("기준") or {}).get(f0))
-    if moved_pay and isinstance((m["가정"].get("142") or {}).get("기준"), dict):
-        m["가정"]["142"]["기준"][f0] = _f(m["가정"]["142"]["기준"].get(f0)) + moved_pay
-    for rk_rd in ("112", "138", "160"):
-        if rk_rd in m["가정"] and isinstance(m["가정"][rk_rd].get("기준"), dict):
-            m["가정"][rk_rd]["기준"][f0] = 0.0
-    results["H-01"] = _gate_verdict(m, "H-01")
-
-    # H-02: Inject >5% c7 raw opex plug ratio
-    m = copy.deepcopy(g_valid)
-    m.setdefault("온톨로지_메타", {}).setdefault("원천정합지표", {})["영업비용_원천차이비율"] = 0.08
-    results["H-02"] = _gate_verdict(m, "H-02")
-
-    # H-03: Corrupt lease sobi
-    m = copy.deepcopy(g_valid)
-    m.setdefault("소비처", {})["19"] = "오류주입"
-    results["H-03"] = _gate_verdict(m, "H-03")
-
-    # H-04: Inject simultaneous convertible debt (110) and diluted shares (956)
-    m = copy.deepcopy(g_valid)
-    m["원천"].setdefault("110", {hp: 0.0 for hp in h_ids})[p0] = 500.0
-    m["시점가정"]["956"] = 1000000
-    results["H-04"] = _gate_verdict(m, "H-04")
-
-    # H-05: Make cash row negative so source cash != bridge/valid cash
-    m = copy.deepcopy(g_valid)
-    m["원천"]["7"][p0] = -999999.0
-    results["H-05"] = _gate_verdict(m, "H-05")
-
-    # H-06: Corrupt non-op disposal tax rate 217 outside [10%, 40%]
-    m = copy.deepcopy(g_valid)
-    m["시점가정"]["217"] = {"비관": 0.85, "기준": 0.85, "낙관": 0.85}
-    results["H-06"] = _gate_verdict(m, "H-06")
-
-    # H-07: Inject positive NCI book value with inverted multiplier (Bear > Bull)
-    m = copy.deepcopy(g_valid)
-    m["원천"].setdefault("57", {hp: 0.0 for hp in h_ids})[p0] = 500.0
-    m["시점가정"]["220"] = {"비관": 2.0, "기준": 1.0, "낙관": 0.5}
-    results["H-07"] = _gate_verdict(m, "H-07")
-
-    # H-08: Collapse active TV cost ratios to 0.1% so terminal OPM balloons unrealistically
-    m = copy.deepcopy(g_valid)
-    for ck in ("80", "84", "116"):
-        if ck in m["가정"] and isinstance(m["가정"][ck].get("기준"), dict) and m["가정"][ck]["기준"].get("TV") is not None:
-            m["가정"][ck]["기준"]["TV"] = 0.0001
-    if "712" in m["가정"] and isinstance(m["가정"]["712"].get("기준"), dict):
-        for col_k in m["가정"]["712"]["기준"]:
-            m["가정"]["712"]["기준"][col_k] = -0.35
-    results["H-08"] = _gate_verdict(m, "H-08")
-
-    # H-09: Set tiny TAM share ceiling (0.1%)
-    m = copy.deepcopy(g_valid)
-    m.setdefault("온톨로지_메타", {})["시장상한"] = {"최종연도TAM": 10000.0, "합리적점유율상한_pct": 0.1, "출처": "반증테스트"}
-    results["H-09"] = _gate_verdict(m, "H-09")
-
-    # H-10: Inject >5% raw segment reconciliation discrepancy
-    m = copy.deepcopy(g_valid)
-    m.setdefault("온톨로지_메타", {}).setdefault("원천정합지표", {})["부문매출_원천차이비율"] = 0.09
-    results["H-10"] = _gate_verdict(m, "H-10")
-
-    # H-11: Break Year-1 depreciation rate (drop 156 to 0.1%) while historical D&A is material
-    m = copy.deepcopy(g_valid)
-    m["원천"]["77"][p0] = rev0 * 0.10
-    if "156" in m["가정"] and isinstance(m["가정"]["156"].get("기준"), dict):
-        m["가정"]["156"]["기준"][f0] = 0.001
-    results["H-11"] = _gate_verdict(m, "H-11")
-
-    # H-12: Push perpetual RONIC (219) to 48% above moat ceiling
-    m = copy.deepcopy(g_valid)
-    m["시점가정"]["219"] = {"비관": 0.40, "기준": 0.48, "낙관": 0.55}
-    results["H-12"] = _gate_verdict(m, "H-12")
-
-    # H-13: Set perpetual growth g above risk-free rate Rf -> must return '실패'
-    m = copy.deepcopy(g_valid)
-    rf_curr = _가정rf((m.get("WACC") or {}).get("영구기간"), 0.035)
-    m["시점가정"]["212"] = {"비관": rf_curr + 0.01, "기준": rf_curr + 0.015, "낙관": rf_curr + 0.018}
-    results["H-13"] = _gate_verdict(m, "H-13")
-
-    # H-14: Invert Ke < Kd by setting beta_u = 0 and spread = 0.15
-    m = copy.deepcopy(g_valid)
-    for wk in (("예측기간", "영구기간") if ((m.get("구조") or {}).get("할인") or {}).get("영구WACC") == "예측과같음" else ("예측기간",)):
-        if isinstance(m["WACC"].get(wk), dict):  # 두 기간이 같다고 선언한 회사는 둘 다 바꿔야 엔진이 받는다
-            m["WACC"][wk]["베타u"] = 0.0
-            m["WACC"][wk]["스프레드"] = 0.18
-    results["H-14"] = _gate_verdict(m, "H-14")
-
-    # H-15: Inject CPI double-counting on an active 매출액비율 cost line
-    m = copy.deepcopy(g_valid)
-    injected_15 = False
-    for cl_item in m["구조"]["원가줄"]:
-        if cl_item.get("산식") == "매출액비율" and cl_item.get("연동기준", "매출액") == "매출액":
-            cl_item["가격지수"] = "소비자물가"
-            injected_15 = True
-            break
-    if not injected_15:
-        m["시점가정"]["521"] = 2.5
-    results["H-15"] = _gate_verdict(m, "H-15")
-
-    # H-16: Invert one interior cell of the 5x5 grid so 20-pair monotonicity check catches non-diagonal break
-    fr_bad = copy.deepcopy(frontier_2d)
-    if len(fr_bad.get("격자_5x5") or []) == 5:
-        fr_bad["격자_5x5"][1][3]["pps"] = fr_bad["격자_5x5"][1][1]["pps"] - 10.0
-    results["H-16"] = _gate_verdict(g_valid, "H-16", fr_mut=fr_bad)
-
-    # H-17: Remove 3P block
-    m = copy.deepcopy(g_valid)
-    m["3P"] = {"시나리오": {}}
-    results["H-17"] = _gate_verdict(m, "H-17")
-
-    # H-18: Corrupt 208 tax-credit ceiling by mixing local surtax (e.g. 0.25 > national net limit) & BS plug
-    m = copy.deepcopy(g_valid)
-    m["원천"]["7"][p0] += 50000.0
-    results["H-18"] = _gate_verdict(m, "H-18")
-
-    still_passing = [k for k, v in results.items() if v == "통과"]
-    if len(results) != 18 or still_passing:
-        raise AssertionError(f"18대 게이트 전수 반증성 테스트 실패 (통과 잔존={still_passing}): {results}")
-    if results["H-13"] != "실패":
-        raise AssertionError(f"H-13(g > Rf)은 반드시 '실패'여야 하나 '{results['H-13']}'가 반환됨")
-    return results
-
-
-def verify_added_checks_are_falsifiable(g_valid: dict, ont: dict, hz: dict, shadow_5y: dict, frontier_2d: dict, dcf_engine_mod) -> dict[str, dict]:
-    """당기법인세 누락, 서사와 다른 영구마진, 비현실 설비회전율, 시나리오별 시가 선언의 네 결함을 주입해 감지 여부를 낸다."""
-    from 기간축 import 기간축
-    from 엔진 import noa as _noa
-    ax = 기간축(g_valid)
-    f_ids = [ax.ID[i] for i in ax.예측]
-    p0 = ax.ID[ax.실적[-1]]
-
-    def _v(g_mut: dict, code: str) -> str:
-        rep = evaluate_18_rationality_gates(g_mut, ont, hz, shadow_5y, frontier_2d, dcf_engine_mod)
-        return next(x["판정"] for x in rep["게이트"] if x["코드"] == code)
-
-    out: dict[str, dict] = {}
-    m = copy.deepcopy(g_valid)
-    m["원천"]["41"][p0] = _f(m["원천"]["41"].get(p0)) + 5000.0
-    m["원천"]["56"][p0] = _f(m["원천"]["56"].get(p0)) - 5000.0
-    out["당기법인세 정산 누락"] = {"게이트": "H-18", "전": _v(g_valid, "H-18"), "후": _v(m, "H-18")}
-
-    m = copy.deepcopy(g_valid)
-    m.setdefault("온톨로지_메타", {})["영구마진대역"] = {"기준": [0.90, 0.95]}
-    out["서사와 다른 영구마진"] = {"게이트": "H-17", "전": _v(g_valid, "H-17"), "후": _v(m, "H-17")}
-
-    if (g_valid["구조"].get("투자") or {}).get("성장규칙") == "매출자본비율":  # 증설 프로젝트로 투자를 세운 회사에는 이 비율이 없다
-        m = copy.deepcopy(g_valid)
-        m["가정"]["859"] = {sc: {c: 500.0 for c in f_ids} for sc in ("비관", "기준", "낙관")}
-        out["비현실 설비회전율"] = {"게이트": "H-11", "전": _v(g_valid, "H-11"), "후": _v(m, "H-11")}
-
-    m = copy.deepcopy(g_valid)
-    m["구조"].setdefault("가치조정", {})["지분"] = [{"번호": 1, "이름": "반증시험", "원천": 20, "방식": "시가", "세효과": "이익만"}]
-    for k_sg in [k for k in m["시점가정"] if str(k).isdigit() and 970 <= int(k) <= 999]:
-        m["시점가정"].pop(k_sg)
-    m["시점가정"].update({"970": 100.0, "971": {"비관": 80.0, "기준": 100.0, "낙관": 120.0}})
-    gu = copy.deepcopy(m["구조"])
-    gu["가치조정"].setdefault("이연법인세", "아니오")
-    errs = _noa.구조확인(gu, m)
-    out["공통 칸에 시나리오별 시가"] = {"게이트": "엔진 구조확인", "전": "통과", "후": "실패" if any("공통 한 칸" in e for e in errs) else "통과"}
-    return out

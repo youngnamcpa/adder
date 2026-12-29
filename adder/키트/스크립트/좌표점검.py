@@ -476,7 +476,7 @@ def 행이름대조():
 
 
 # ── 규칙 문서의 배분 번호 ↔ 스캐폴드 라벨 ──────────────────────────
-# 행이름 사전만 보면 규칙 문서(CLAUDE.md 매출원가·판관비 규칙 「134 제조 + 138 판관 + 142 개발」)에 남은 같은 뒤바뀜은 못 잡는다 — 에이전트는 규칙 문서를 믿고 채운다.
+# 행이름 사전만 보면 규칙 문서(규칙/원가.md 매출원가·판관비 규칙의 옛 줄 「134 제조 + 138 판관 + 142 개발」)에 남은 같은 뒤바뀜은 못 잡는다 — 에이전트는 규칙 문서를 믿고 채운다.
 # 배분율 줄(합이 1 이라 값이 틀려도 영업이익이 안 틀린다 — 라벨만 조용히 틀린다)의 「번호 + 의미어」를 문서에서 찾아 스캐폴드 12번 라벨의 의미어와 견준다.
 _배분번호 = ("134", "138", "142", "168", "172")
 _배분의미 = [("매출원가", ("제조", "매출원가")), ("연구개발", ("연구개발", "개발")), ("판관", ("판관", "판매관리", "판매비"))]
@@ -492,8 +492,25 @@ def _배분군(글):
     return None
 
 
+def _md들(폴더):
+    return [os.path.join(폴더, f) for f in os.listdir(폴더) if f.endswith(".md")] if os.path.isdir(폴더) else []
+
+
+def 배분문서들():
+    """규칙문서배분대조가 읽는 문서: 뿌리 · 규칙 · .claude/갈래 의 .md."""
+    return sorted(_md들(ROOT) + _md들(os.path.join(ROOT, "규칙")) + _md들(os.path.join(ROOT, ".claude", "갈래")))
+
+
+def 덤프문서들():
+    """지침덤프명령이 읽는 문서: 뿌리 · 규칙 · .claude 아래 전부의 .md."""
+    대상 = _md들(ROOT) + _md들(os.path.join(ROOT, "규칙"))
+    for 뿌리, 폴더들, 파일들 in os.walk(os.path.join(ROOT, ".claude")):
+        대상.extend(os.path.join(뿌리, f) for f in 파일들 if f.endswith(".md"))
+    return sorted(대상)
+
+
 def 규칙문서배분대조():
-    """키트 문서(.md — 뿌리 · .claude/갈래)의 「배분 번호 + 의미어」가 스캐폴드 12번 라벨과 같은 뜻인가 → 걸린 줄 목록."""
+    """키트 문서(.md — 뿌리 · 규칙 · .claude/갈래)의 「배분 번호 + 의미어」가 스캐폴드 12번 라벨과 같은 뜻인가 → 걸린 줄 목록."""
     try:
         import openpyxl
         경로 = 좌표.스캐폴드경로(ROOT)
@@ -506,12 +523,8 @@ def 규칙문서배분대조():
     for 번, _n in 장.줄들():
         if str(번) in _배분번호:
             라벨[str(번)] = "%s" % (장.값("B", 번) or "")
-    파일들 = [os.path.join(ROOT, f) for f in os.listdir(ROOT) if f.endswith(".md")]
-    갈 = os.path.join(ROOT, ".claude", "갈래")
-    if os.path.isdir(갈):
-        파일들 += [os.path.join(갈, f) for f in os.listdir(갈) if f.endswith(".md")]
     걸림 = []
-    for f in sorted(파일들):
+    for f in 배분문서들():
         for k, 줄 in enumerate(io.open(f, encoding="utf-8", errors="ignore").read().splitlines(), start=1):
             for 식 in _배분re:
                 for m in 식.finditer(줄):
@@ -721,11 +734,8 @@ def 워크북직접만짐():
 # ── 지침 파일의 덤프 명령 — 시트 이름 글자로 주면 시트 이름이 바뀐 배치에서 덤프가 안 나온다 ──────────
 def 지침덤프명령(지):
     이름들 = 지.시트이름들()
-    대상 = [os.path.join(ROOT, f) for f in os.listdir(ROOT) if f.endswith(".md")]
-    for 뿌리, 폴더들, 파일들 in os.walk(os.path.join(ROOT, ".claude")):
-        대상.extend(os.path.join(뿌리, f) for f in 파일들 if f.endswith(".md"))
     걸림 = []
-    for p in sorted(대상):
+    for p in 덤프문서들():
         try:
             줄들 = io.open(p, encoding="utf-8").read().split("\n")
         except Exception:                                  # noqa: BLE001

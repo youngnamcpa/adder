@@ -56,7 +56,10 @@ import sys
 import time
 import urllib.parse
 
-sys.stdout.reconfigure(encoding="utf-8")
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:                                     # noqa: BLE001  출력을 돌린 채 불려도 셈은 돈다
+    pass
 여기 = os.path.dirname(os.path.abspath(__file__))
 표경로 = os.path.join(여기, "한계세율표_KR.json")
 DRF = "https://www.law.go.kr/DRF/"
@@ -456,6 +459,28 @@ def 세액공제한도율_미국(연방세율=미국연방세율):
             "비고": "208 = 0.75 × 연방세율. 주세는 연방 세액공제 한도 밖"}
 
 
+def 결과한도율(결과, 기준일, 배율, 통화, 중소기업=False):
+    """엔진 결과(기준 시나리오)의 과세표준으로 208 을 낸다. 컴파일 · 합리성 게이트가 같이 부르는 한 곳이다. 돌려줌: dict(한도율, 글).
+    국내 과세표준 = 영구기간 열 영업이익(10번 10 · 자체검사 ⑭ 와 같은 자), 0 이하면 예측 열 연환산 최댓값. 모두 0 이하면 낼 세금이 없어 한도 0.
+    국내가 아니면 미국 근사(§38(c))."""
+    if 통화 != "KRW":
+        h = 세액공제한도율_미국()
+        return {"한도율": h["한도율"], "글": "%s. %s" % (h["근거"]["조문"], h["확인상태"])}
+    줄 = (결과.get("10.Tax") or {}).get("10") or {}
+    속 = 결과["기간"]["속성"]
+    율 = {c: (줄.get(c) or 0.0) / (a.get("년") or 1.0) for c, a in 속.items() if a.get("구분") in ("예측", "영구기간")}
+    영 = 결과["기간"]["자리"].get("영구")
+    과표 = 율[영] if 율.get(영, 0.0) > 0 else max(율.values(), default=0.0)
+    if 과표 <= 0:
+        return {"한도율": 0.0, "글": "예측기간과 영구기간의 영업이익이 모두 0 이하라 세액공제를 쓸 산출세액이 없습니다"}
+    h = 세액공제한도율(기준일, 과표 * 배율, 중소기업)
+    if h["한도율"] is None:
+        raise ValueError("세액공제 한도율(208)을 세율표에서 정하지 못했습니다(%s)" % " · ".join("%s" % x for x in h["근거"].values()))
+    return {"한도율": h["한도율"], "글": "과세표준(영업이익) %s원의 평균 법인세율(국세) %.2f%%에서 최저한세율 %.2f%%을 차감해 산정했습니다. %s · %s · %s" % (
+        "{:,.0f}".format(과표 * 배율), h["평균세율"] * 100, h["최저한세율"] * 100, h["근거"]["법인세"], h["근거"]["최저한세"],
+        re.sub(r"\s*\([^)]*\.py\)", "", h["근거"]["확인상태"]).split(" · 이 도구")[0])}
+
+
 # ── 누진 세율표(가정 표 944 · 945 · 946, 구조.법인세.세율방식 = 누진) ─────────────────────
 # 엔진은 세율 숫자를 갖지 않는다. 이 도구가 세율표 캐시(법령 원문에서 만든 것)의 그 사업연도 판을 가정 표의 꼴로 옮기고
 # 근거(조문 · 시행일 · 공포일 · 확인상태)를 근거 칸에 함께 낸다. 판을 못 고르면(미확인) 값을 내지 않는다.
@@ -507,21 +532,24 @@ def main():
     g.add_argument("--부터", default="20170101", help="이 시행일 이후 판만 (YYYYMMDD)")
     g.add_argument("--출력", default=표경로)
     q = sub.add_parser("조회", allow_abbrev=False)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     q.add_argument("--기준일", "--평가기준일", dest="기준일", required=True,
-                   help="평가기준일 T YYYY-MM-DD — 이 날까지 공포된 판만 쓴다(재무기준일이 아니다)")
+                   help="평가기준일 T YYYY-MM-DD — 이 날까지 공포된 판만 쓴다(재무기준일이 아니다)", type=_날짜인자.인자형("iso"))
     q.add_argument("--과세표준", type=float, required=True, help="원")
     q.add_argument("--사업연도개시", default=None, help="YYYY-MM-DD (기본: 기준일 해 1월 1일)")
     q.add_argument("--구분", default="일반", choices=["일반", "60조의2"])
     q.add_argument("--표", default=None)
     h = sub.add_parser("한도율", help="시점가정 208(세액공제 한도율) — 국내: 평균 법인세율 − 최저한세율(조특법 제132조①) · 미국: §38(c) 근사", allow_abbrev=False)
     h.add_argument("--기준일", "--평가기준일", dest="기준일", default=None,
-                   help="평가기준일 T YYYY-MM-DD — 이 날까지 공포된 판만 쓴다(재무기준일이 아니다)")
+                   help="평가기준일 T YYYY-MM-DD — 이 날까지 공포된 판만 쓴다(재무기준일이 아니다)", type=_날짜인자.인자형("iso"))
     h.add_argument("--과세표준", type=float, default=None, help="원")
     h.add_argument("--중소기업", action="store_true")
     h.add_argument("--관할", default="KR", choices=["KR", "US"], help="US 면 IRC §38(c) 근사(0.75 × 연방세율)")
     n = sub.add_parser("누진표", help="가정 표 944 · 945 · 946(구조.법인세.세율방식 = 누진)의 값과 근거를 낸다", allow_abbrev=False)
     n.add_argument("--기준일", "--평가기준일", dest="기준일", required=True,
-                   help="평가기준일 T YYYY-MM-DD, 이 날까지 공포된 판만 쓴다")
+                   help="평가기준일 T YYYY-MM-DD, 이 날까지 공포된 판만 쓴다", type=_날짜인자.인자형("iso"))
     n.add_argument("--사업연도개시", default=None, help="YYYY-MM-DD (기본: 기준일 해 1월 1일)")
     n.add_argument("--금액단위", default="백만원", choices=sorted(금액단위원), help="가정의 메타.금액단위")
     a = ap.parse_args()

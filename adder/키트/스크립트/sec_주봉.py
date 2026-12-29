@@ -123,7 +123,10 @@ def 야후주봉(티커, 기준일, 창=None):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="Yahoo 회귀 창(기본 5년) 주봉 → _raw/peers/wk_{키}.json")
     ap.add_argument("--tickers", required=True, help="쉼표 구분 (지수는 ^GSPC 등)")
-    ap.add_argument("--기준일", required=True, help="YYYY-MM-DD — 이 날까지의 주만 담는다")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="YYYY-MM-DD — 이 날까지의 주만 담는다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--키", default=None, help="저장 키를 티커 대신 지정 (지수 _INX 등, 티커 1개일 때)")
     ap.add_argument("--새로", action="store_true", help="캐시가 기준일 창이어도 다시 받는다")
     ap.add_argument("--캐시", default=None, help="_raw/peers 대신(시험용)")

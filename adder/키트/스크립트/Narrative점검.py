@@ -121,7 +121,10 @@ def main():
     ap.add_argument("가정")
     ap.add_argument("--기록", default=None, help="기록 파일(비우면 가정 파일 곁의 Narrative점검.json)")
     ap.add_argument("--새분기", default=None, help="빈 기록을 더할 분기(2026Q3 꼴)")
-    ap.add_argument("--기준일", default=None)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", default=None, type=_날짜인자.인자형("iso"))
     ap.add_argument("--원문", default=None, help="새 분기 보고서 텍스트 — --새분기 와 함께(바뀐 문장 초안)")
     ap.add_argument("--직전", default=None, help="그 앞 보고서 텍스트 — --원문 과 함께")
     a = ap.parse_args()

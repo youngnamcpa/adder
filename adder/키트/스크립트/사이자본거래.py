@@ -1030,8 +1030,11 @@ def main(argv=None):
     ap.add_argument("--국가", default="KR", choices=("KR", "US", "kr", "us"))
     ap.add_argument("--회사", default=None, help="국내 고유번호(8자리)")
     ap.add_argument("--ticker", default=None, help="미국 티커")
-    ap.add_argument("--재무기준일", "--기준일", dest="재무기준일", default=None, help=_기인.도움말[_기인.재무])
-    ap.add_argument("--평가기준일", default=None, help=_기인.도움말[_기인.평가])
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--재무기준일", "--기준일", dest="재무기준일", default=None, help=_기인.도움말[_기인.재무], type=_날짜인자.인자형("iso"))
+    ap.add_argument("--평가기준일", default=None, help=_기인.도움말[_기인.평가], type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help=_기인.가정도움말)
     ap.add_argument("--raw", default=os.path.join(os.path.dirname(여기), "_raw"), help="회차 `_raw`(기본: 키트의 _raw)")
     ap.add_argument("-o", "--출력", default=None, help="기본 <raw>/사이자본거래.json")

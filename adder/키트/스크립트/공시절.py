@@ -18,6 +18,7 @@
     국내  II. 사업의 내용 → 큰 절(1 사업의 개요 · 2 주요 제품 및 서비스 · 3 원재료 및 생산설비 · 4 매출 및 수주상황 · 5 위험관리 및 파생거래 ·
           6 주요계약 및 연구개발활동 · 7 기타 참고사항 — 옛 서식의 「4. 매출」 · 「5. 수주상황」 … 도 가장 가까운 이름에) → 그 안의 하위 머리
           (가. · 1. · (1) · (가) · 1) · 가) · ① · [ ])를 표준 하위 이름(산업의 특성 · 경기변동 · 경쟁요소 · 시장점유율 · 영업개황 · 주요 매출처 …)에 댄다.
+          (1.4.0) 회사 소개에 쓰는 절: 회사의 개요 · 연혁 · 주주 · 계열회사 · 타법인출자(상세) · 종속회사(상세) · 배당 · 직원. XML 이 있을 때만 낸다.
           연결재무제표 주석(없으면 재무제표 주석)의 영업부문 · 매출(수익) 주석과 「III. 재무에 관한 사항 — 기타 재무에 관한 사항」 의 부문별 · 지역별 정보도 낸다.
     미국  Item 1 Business · 1A Risk Factors · 2 Properties · 5 Market(배당) · 7 MD&A · 7A Market Risk(10-Q 는 Part I Item 2 · 3, Part II Item 1A) ·
           재무제표 주석의 Segment · Revenue · Geographic · Concentration 주석. 목차의 같은 Item 줄은 뒤따르는 글이 가장 긴 것을 본문으로 고른다.
@@ -90,6 +91,17 @@ from 종료코드 import 통과, 발견, 입력오류            # noqa: E402
     ("기타 참고사항", r"기타\s*(참고|투자\s*의사\s*결정)|재무\s*건전성"),
 ]
 국내큰절이름 = [x for x, _ in 국내큰절]
+# 회사 소개에 쓰는 절(1.4.0). (이름, 큰 제목, 그 아래 제목. 빈 글이면 큰 절 통째)
+국내회사절 = [
+    ("회사의 개요", r"회사의\s*개요", r"회사의\s*개요"),
+    ("회사의 연혁", r"회사의\s*개요", r"회사의\s*연혁"),
+    ("주주", r"주주에\s*관한", ""),
+    ("계열회사", r"계열회사\s*등에\s*관한", ""),
+    ("종속회사(상세)", r"상세표", r"연결대상\s*종속회사"),
+    ("타법인출자(상세)", r"상세표", r"타법인\s*출자"),
+    ("배당", r"재무에\s*관한", r"배당에\s*관한"),
+    ("임원 및 직원", r"임원\s*및\s*직원", r"임원\s*및\s*직원"),
+]
 # 하위 머리 — 먼저 걸린 것이 이름이다(차례가 뜻이다)
 국내하위 = [
     ("업계의 현황", r"업계의\s*현황"),
@@ -99,7 +111,7 @@ from 종료코드 import 통과, 발견, 입력오류            # noqa: E402
     ("산업의 성장성", r"성장성"),
     ("경기변동", r"경기\s*변동|계절성"),
     ("경쟁요소", r"경쟁\s*(요소|상황|환경|력|우위|현황)|회사의\s*강점"),
-    ("자원조달", r"자원\s*조달"),
+    ("자원조달", r"자[원금]\s*조달"),
     ("관련 법령 · 규제", r"법령|규제|정부\s*정책"),
     ("영업개황", r"영업\s*(의\s*)?개황|영업\s*개요|영업\s*현황"),
     ("시장 여건", r"시장\s*(의\s*)?(특징|특성|여건|현황|규모|전망)"),
@@ -565,6 +577,7 @@ def 국내xml나누기(xml경로, 파일, 원천번호):
     못 = []
     경로 = {}
     구획 = {"II": [], "주석연결": [], "주석별도": [], "기타재무": []}
+    회사절 = {이름: [None, []] for 이름, _큰, _작 in 국내회사절}
     II제목 = None
     for ev in 사건:
         if ev[0] == "제목":
@@ -583,6 +596,11 @@ def 국내xml나누기(xml경로, 파일, 원천번호):
                     del 경로[k]
             continue
         p1, p2 = 경로.get(1, ""), 경로.get(2, "")
+        if ev[0] != "묶음제목":
+            이 = next((n for n, 큰, 작 in 국내회사절 if re.search(큰, p1) and (not 작 or re.search(작, p2))), None)
+            if 이:
+                회사절[이][0] = p2 or p1
+                회사절[이][1].append(ev)
         if re.search(r"사업의\s*내용", p1):
             II제목 = p1
             if ev[0] != "묶음제목":
@@ -657,6 +675,12 @@ def 국내xml나누기(xml경로, 파일, 원천번호):
             b["이름"] = "부문 · 지역 재무정보(III 기타 재무)" if not b["머리표준"] else b["이름"]
             짓.블록.append(b)
         짓.표번호 = 임시.표번호
+    # ── 회사 소개에 쓰는 절(블록 번호가 앞의 절을 밀지 않게 맨 뒤에 둔다) ──
+    for 이름, (제목, 사건들) in 회사절.items():
+        if 사건들:
+            짓.짓기(사건들, 이름, 제목, ["회사 소개"], [], 국내머리, 큰절표준=이름)
+        else:
+            못.append({"이름": 이름, "갈래": "회사절", "찾은곳": "문서 전체의 큰 제목", "까닭": "이 보고서에 그 절이 없다(분기보고서는 생략할 수 있다)", "글속": 0})
     return 짓.블록, 못, 정보
 
 
@@ -830,8 +854,18 @@ def 미국나누기(경로, 파일, 원천번호):
 
 
 # ══ 원천 고르기 ══════════════════════════════════════════════════════════════════════════════════════════
-def 원천고르기(회차, 파일들=None, 기준일=None):
-    """→ [(경로, 종류)] — 종류: 국내xml · 국내txt · 미국."""
+# 대상회사의 정기보고서 폴더(`dart_fetch.py` 가 짓는 이름). 조사 갈래가 받은 경쟁사 보고서(`_raw/경쟁_…/`)도 같은 서식이라 폴더로 가른다
+정규폴더 = re.compile(r"^(?:(?:[13]?분기|반기|사업)\d*|[^/]+\.(?:xml|txt))$", re.I)
+
+
+def _우리것만(후, raw):
+    """정기보고서 폴더의 것이 있으면 그것만. 없으면(폴더 이름이 다른 옛 회차) 모두."""
+    우 = [x for x in 후 if 정규폴더.match(os.path.relpath(x[2], raw).replace("\\", "/").split("/")[0])]
+    return 우 or 후
+
+
+def 원천고르기(회차, 파일들=None, 기준일=None, 모두=False):
+    """→ [(경로, 종류)] — 종류: 국내xml · 국내txt · 미국. 모두 = True 면 국내 정기보고서를 새것부터 다 낸다(회사 소개 절을 앞 보고서에서 찾을 때)."""
     raw = os.path.join(회차, "_raw")
     if 파일들:
         낸 = []
@@ -869,8 +903,8 @@ def 원천고르기(회차, 파일들=None, 기준일=None):
                 후.append(("", m.group(1), p, "국내txt"))
     낸 = []
     if 후:
-        후.sort(reverse=True)
-        낸.append((후[0][2], 후[0][3]))
+        후 = sorted(_우리것만(후, raw), reverse=True)
+        낸 += [(x[2], x[3]) for x in (후 if 모두 else 후[:1])]
     미 = {}
     for p in glob.glob(os.path.join(raw, "10*_*.*")):
         m = _미국이름.match(os.path.basename(p))
@@ -1036,6 +1070,8 @@ def 나누기(회차, 파일들=None, 기준일=None, 평가기준일=None, 재�
         문서["못찾음"].extend(못)
         문서["찾아둔"].extend(찾아두기(블))
         대조.append(dict(글대조율(블, 인용), 원천=n))
+    if not 파일들 and 원천들[0][1] == "국내xml":
+        _회사절잇기(문서, 회차, 기준일, 원천들[0][0], 대조)
     for b in 문서["절"]:
         b["글자수"] = sum(len(l) for l in b["글"])
         문서["차례"].append("%s | %s | %s | %s | %s | %d자 | 표 %d" % (b["번호"], b["이름"], b["제목"][:60], b["큰절"], b["부문"] or "-",
@@ -1056,6 +1092,45 @@ def 나누기(회차, 파일들=None, 기준일=None, 평가기준일=None, 재�
     문서["차례_꼴"] = "번호 | 이름 | 제목 | 큰절 | 부문 | 글자수 | 표 수 — 블록은 「\"번호\": \"<번호>\"」 를 Grep 해 찾는다"
     문서 = {k: 문서[k] for k in 차례 if k in 문서} | {k: v for k, v in 문서.items() if k not in 차례}
     return 문서, rc
+
+
+def _생략인가(블):
+    """그 절이 「분기보고서에 기재하지 않습니다」 한 줄뿐인가."""
+    글 = [l for b in 블 for l in b["글"][1:]]
+    return not any(b["표"] for b in 블) and (not 글 or sum(len(l) for l in 글) < 300 and any(re.search(r"기재하지\s*(않|아니)|기재를?\s*생략", l) for l in 글))
+
+
+def _회사절잇기(문서, 회차, 기준일, 첫, 대조):
+    """가장 새 보고서가 생략한 회사 소개 절(개요 · 연혁 · 주주 · 계열회사 · 배당)을 앞 보고서에서 찾아 붙인다. 파일 칸이 그 보고서를 가리킨다."""
+    남 = []
+    for 이름, _큰, _작 in 국내회사절:
+        블 = [b for b in 문서["절"] if b["큰절"] == 이름 and b["제목경로"][:1] == ["회사 소개"]]
+        if not 블 or _생략인가(블):
+            남.append(이름)
+            문서["절"] = [b for b in 문서["절"] if b not in 블]
+    for p, 종류 in 원천고르기(회차, None, 기준일, 모두=True):
+        if not 남:
+            break
+        if 종류 != "국내xml" or os.path.abspath(p) == os.path.abspath(첫):
+            continue
+        n = len(문서["원천"]) + 1
+        txt = re.sub(r"\.xml$", ".txt", p, flags=re.I)
+        인용 = txt if os.path.exists(txt) else p
+        블, _못, 정보 = 국내xml나누기(p, _rel(인용, 회차), n)
+        블 = [b for b in 블 if b["제목경로"][:1] == ["회사 소개"] and b["큰절"] in 남]
+        쓸 = [이 for 이 in 남 if any(b["큰절"] == 이 for b in 블) and not _생략인가([b for b in 블 if b["큰절"] == 이])]
+        블 = [b for b in 블 if b["큰절"] in 쓸]
+        if not 블:
+            continue
+        if os.path.exists(txt):
+            txt줄달기(블, txt)
+        m = _접수.match(os.path.basename(p))
+        문서["원천"].append({"번호": n, "파일": _rel(인용, 회차), "구조": _rel(p, 회차), "서식": "국내 정기보고서(회사 소개 절만)", "문서이름": 정보.get("문서이름"),
+                          "기간": 정보.get("기간"), "접수": m.group(1) if m else "", "읽은꼴": "XML", "큰절": 쓸, "주석머리수": 0})
+        문서["절"] += 블
+        대조.append(dict(글대조율(블, 인용), 원천=n))
+        문서["못찾음"] = [x for x in 문서["못찾음"] if not (x["갈래"] == "회사절" and x["이름"] in 쓸)]
+        남 = [이 for 이 in 남 if 이 not in 쓸]
 
 
 # ══ 인용 대조 ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -1187,11 +1262,6 @@ def _대조main(argv):
     if a.낼:
         io.open(a.낼, "w", encoding="utf-8").write(json.dumps(결, ensure_ascii=False, indent=1))
         print("→ %s" % a.낼)
-    if not 결["통과"]:
-        import 발동장부 as _발                                  # noqa: PLC0415  다시 돌리기 셈(상한 다시돌기상한)
-        raw = _발.raw찾기(a.카드) or (_발.raw찾기(a.회차) if _발.회차안(a.카드, a.회차) else None)   # 회차 밖 카드(사본 · 시험)는 회차 기록에 적지 않는다
-        print("  " + _발.갈래고리(raw, "공시절대조", "P",
-                                 " · ".join("%s %d" % kv for kv in sorted(결["셈"].items()) if kv[0] not in ("일치", "일치(빈칸)", "파일만"))))
     return 통과 if 결["통과"] else 발견
 
 
@@ -1202,9 +1272,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="공시 「사업의 내용」 · 10-K Item 을 표준 절로 나눈다")
     ap.add_argument("--회차", default=os.path.dirname(여기), help="_raw/ 의 부모 폴더(기본: 이 스크립트 폴더의 부모)")
     ap.add_argument("--파일", action="append", default=None, help="원문을 직접(여러 번)")
-    ap.add_argument("--기준일", default=None, help="이 날짜까지 기간이 끝난 보고서만(YYYY-MM-DD)")
-    ap.add_argument("--평가기준일", default=None)
-    ap.add_argument("--재무기준일", default=None)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", default=None, help="이 날짜까지 기간이 끝난 보고서만(YYYY-MM-DD)", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--평가기준일", default=None, type=_날짜인자.인자형("iso"))
+    ap.add_argument("--재무기준일", default=None, type=_날짜인자.인자형("iso"))
     ap.add_argument("--낼", default=None, help="산출 경로(기본 <회차>/_raw/공시절.json)")
     a = ap.parse_args(argv)
     회차 = os.path.abspath(a.회차)

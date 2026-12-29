@@ -12,12 +12,10 @@
   비중(표)     매출 대비 비중의 변화(%p) — 가로 막대(0 을 가운데로)
   공장(표)     공장별 ROIC 가로 막대 + 「(선)」 줄(영구기간 WACC)의 세로 기준선
   격자(표)     두 변수 민감도 격자 — 칸의 색은 가운데 칸(기준)에서 멀어진 정도, 값 글은 칸 안에, 기준 칸은 굵은 테두리
-  곡선(표들)   주가 → 그 주가가 전제한 정상 수준(구분마다 선) + 둘째 표의 가로선(이 평가의 기준). v4f — 웹에서는 범위 단추로 주가를 격자 칸마다
-               옮겨 그 칸의 정상 수준(증가율 경로 판은 영구기간 영업이익률 — data-steps 의 「말」)을 읽는다(svg 의 data-steps · `레터HTML.단계JS` — 보간 없음, 정적 그림 · 인쇄는 그대로)
+  곡선(표들)   주가 → 그 주가가 전제한 정상 수준(구분마다 선) + 둘째 표의 가로선(이 평가의 기준). 정적 그림
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 
@@ -130,11 +128,6 @@ def _판들(줄들):
     return 판
 
 
-def _끝이름(s, 계열글, 높이, 위, 아래):
-    """끝 이름 자리(겹치지 않게) — [(가운데 y, 순위, 높이)] → y 목록."""
-    return G._비켜놓기([(y, 순, 높이) for y, 순 in s], 2, 위, 아래)
-
-
 def _선축(lo, hi, 칸수=3):
     """선만 그리는 판의 세로 범위 — 값의 최소 ~ 최대에 여백을 두고 0 을 끼우지 않는다(지수 선 · 막대 없음). → (눈금, 아래 끝, 위 끝)."""
     import math                                               # noqa: PLC0415
@@ -151,7 +144,7 @@ def _선축(lo, hi, 칸수=3):
     return 눈, 밑, 위
 
 
-def 스트림(표들, 제목="", 바닥0=True):
+def 스트림(표들, 제목="", 바닥0=True, 원떼기=" 원"):
     """바닥0 이 거짓이면(지수 선 — 원가두선) 눈금이 값의 최소에서 선다(막대가 아니라 선이라 0 을 지키지 않는다)."""
     if not 표들:
         return ""
@@ -161,7 +154,7 @@ def 스트림(표들, 제목="", 바닥0=True):
     if not 판들:
         return ""
     n = len(x머리)
-    끝글들 = ["%s %s" % (계, g.replace(" 원", "")) for _p, 계들 in 판들 for 계, vs, gs in 계들 if 계 != "실적"
+    끝글들 = ["%s %s" % (계, g.replace(원떼기, "")) for _p, 계들 in 판들 for 계, vs, gs in 계들 if 계 != "실적"
              for g in [next((gs[i] for i in range(len(vs) - 1, -1, -1) if vs[i] is not None), "")]]
     # 왼쪽 여백은 가장 긴 눈금 글을 품는다(「10,000」 같은 다섯 자리 눈금이 그림 밖으로 나갔다)
     눈글들 = []
@@ -230,7 +223,7 @@ def 스트림(표들, 제목="", 바닥0=True):
         자리 = G._비켜놓기([(y, 순, 13) for _c, y, 순, _g in 끝들], 1, t - 4, t + h + 8)
         for (계, y0, _순, 글), y in zip(끝들, 자리):
             s.append('<text x="%.1f" y="%.1f" class="viz-tick%s" dominant-baseline="middle">%s %s</text>' % (
-                l + pw + 5, y, " viz-strong" if 계 == "기준" else "", 계, _e(글.replace(" 원", ""))))
+                l + pw + 5, y, " viz-strong" if 계 == "기준" else "", 계, _e(글.replace(원떼기, ""))))
         if k == len(판들) - 1:
             for x, 줄, 글 in G._x축글([X(i) for i in range(n)], x머리, 12.5, 2, l + pw + 4):
                 s.append('<text x="%.1f" y="%.1f" class="viz-tick" text-anchor="middle" style="font-size:12.5px">%s</text>' % (x, t + h + (18 if 줄 == 1 else 31), _e(글)))
@@ -349,7 +342,9 @@ def 쌓기(표들, 제목=""):
 # ══════════════════════════════════════════════════════════════════ 비중 · 공장 — 가로 막대
 
 def _가로막대(항, 제목, 가운데0=True, 기준선=None, 단위="%p", 갈=""):
-    """항 = [(이름, 값, 글)] → 가로 막대(이름 왼쪽 · 값 오른쪽). 가운데0 이면 0 을 축으로 양음, 기준선 = (이름, 값, 글)."""
+    """항 = [(이름, 값, 글)] → 가로 막대(이름 왼쪽 · 값 오른쪽). 가운데0 이면 0 을 축으로 양음, 기준선 = (이름, 값, 글).
+    1.3.4. 가운데0 이 아닌 그림의 음수는 0 축의 왼쪽에 그린다. 양수 최댓값보다 큰 음수는 눈금을 넓히지 않고 왼쪽 끝에서 끊는다
+    (막대가 이름 자리를 덮거나 나머지 막대가 안 보이게 되지 않게. 값은 오른쪽 글이 말한다)."""
     W, lx, 이름폭, px0, px1 = 360, 4, 132, 142, 300
     크, 줄높 = 12, 14
     값들 = [v for _n2, v, _g in 항 if v is not None] + ([기준선[1]] if 기준선 else []) + [0.0]
@@ -358,8 +353,8 @@ def _가로막대(항, 제목, 가운데0=True, 기준선=None, 단위="%p", 갈
         m = max(abs(lo), abs(hi)) or 1.0
         lo, hi = -m, m
     else:
-        lo = 0.0
-        hi = hi * 1.08 or 1.0
+        lo = max(lo, -hi) if hi > 0 else lo                  # 음수가 없으면 0(min 에 0 이 든다)
+        hi = hi * 1.08 or (0.0 if lo < 0 else 1.0)
 
     def X(v):
         return px0 + (px1 - px0) * (v - lo) / ((hi - lo) or 1.0)
@@ -375,8 +370,11 @@ def _가로막대(항, 제목, 가운데0=True, 기준선=None, 단위="%p", 갈
         for j, tt in enumerate(z):
             s.append('<text x="%d" y="%.1f" class="viz-name" dominant-baseline="middle">%s</text>' % (lx, 가 + 줄높 * (j - (len(z) - 1) / 2.0), _e(tt)))
         if v is not None:
-            x0, x1 = sorted((X(0), X(v)))
+            x0, x1 = sorted((X(0), X(max(v, lo))))
             cls = ("viz-down" if v > 0 else "viz-up") if 가운데0 else "viz-bar"
+            if v < lo - 1e-12:                                # 끊긴 막대: 왼쪽 끝 조각을 떼어 눈금 밖임을 보인다
+                s.append('<rect x="%.1f" y="%.1f" width="4" height="12" rx="1" class="%s"/>' % (x0, 가 - 6, cls))
+                x0 += 7
             s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="12" rx="2" class="%s"><title>%s %s</title></rect>' % (x0, 가 - 6, max(x1 - x0, 1.5), cls, _e(n2), _e(g)))
         s.append('<text x="%d" y="%.1f" class="viz-tick viz-value" text-anchor="end" dominant-baseline="middle">%s</text>' % (W - 4, 가, _e(g)))
         y += h
@@ -404,6 +402,24 @@ def 공장(표들, 제목=""):
     선 = next(((re.sub(r"\s*\(선\)$", "", _맑게(r[0])), 수읽기(r[1]), _맑게(r[1])) for r in 줄들 if len(r) >= 2 and _맑게(r[0]).endswith("(선)")), None)
     return _가로막대(항, 제목, 가운데0=False, 기준선=선, 갈="viz-fab") if 항 else ""
 
+
+def 시장막대(표들, 제목=""):
+    """해마다의 시장 크기 가로 막대(그림 「시장크기」. `레터산업.시장그림`). 「7조 1,244억원」 처럼 단위가 둘인 글을 읽고, 막대 옆 글은 원고 글 그대로다."""
+    import 레터산업                                           # noqa: PLC0415
+    항 = [(_맑게(r[0]), 레터산업.큰수(_맑게(r[1])), _맑게(r[1])) for r in (표들[0][1] if 표들 else []) if len(r) >= 2]
+    if len(항) < 2 or any(v is None for _i, v, _g in 항) or max(v for _i, v, _g in 항) <= 0:      # 단위를 못 읽는 칸이 있으면 세우지 않는다
+        return ""
+    W, 크, 줄높 = 360, 12.5, 26                              # 값 글이 길어(「7조 1,244억원」) 글 폭만큼 오른쪽을 비운다
+    l = max(_폭(이, 크) for 이, _v, _g in 항) * 1.06 + 10
+    r = max(_폭(g, 크) for _i, _v, g in 항) * 1.06 + 12
+    큰, H = max(v for _i, v, _g in 항), 줄높 * len(항) + 8
+    s = ['<svg class="viz viz-fab" viewBox="0 0 %d %d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">' % (W, H, _e(제목 or "그림"))]
+    for i, (이, v, g) in enumerate(항):
+        y, w = 4 + 줄높 * i, max((W - l - r) * v / 큰, 1.0)
+        s.append('<text x="4" y="%.1f" class="viz-label" dominant-baseline="middle">%s</text>' % (y + 줄높 / 2, _e(이)))
+        s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%d" rx="2" class="viz-bar"/>' % (l, y + 5, w, 줄높 - 10))
+        s.append('<text x="%.1f" y="%.1f" class="viz-label" dominant-baseline="middle">%s</text>' % (l + w + 6, y + 줄높 / 2, _e(g)))
+    return "".join(s) + "</svg>"
 
 # ══════════════════════════════════════════════════════════════════ 격자 — 두 변수 민감도
 
@@ -514,19 +530,7 @@ def 곡선(표들, 제목=""):
 
     def Y(v):
         return t + ph * (1 - (v - 밑) / ((위 - 밑) or 1.0))
-    # v4f(웹판 2단계) — 격자 칸에서만 서는 주가 단계(보간 없음): 칸마다 자리와 표의 글을 svg 에 싣고, 레터HTML 의 스크립트가
-    # 범위 단추로 한 칸씩 옮긴다(정적 그림 · 인쇄 · 스크립트 꺼짐은 그대로). 숫자는 표의 칸 글뿐이다.
-    기준0 = next((vs[0] for _n2, vs, _g in 선들 if vs and vs[0] is not None), None)
-    처음 = min(range(len(xs)), key=lambda i: abs((ys[i][0] if ys[i] and ys[i][0] is not None else 1e30) - 기준0)) if 기준0 is not None else len(xs) // 2
-    단계 = {"x": [round(X(x), 1) for x in xs], "y": [[(round(Y(v), 1) if v is not None else None) for v in r] for r in ys],
-           "가격": [_맑게(r[0]) for r in 줄들], "값": [[_맑게(c) for c in r[1:]] for r in 줄들], "구분": 구이, "위": t, "아래": round(t + ph, 1), "처음": 처음}
-    # 단추가 읽어 주는 말(레터HTML.단계JS 의 「말」) — 세로축이 무엇인지는 계열 이름이 말한다. 계열이 모두 「… 정상 수준」 이면
-    # 수준 경로 판(말을 싣지 않는다 — 기본 「전제한 정상 수준」), 아니면 그 계열(증가율 경로 판의 「영구기간 영업이익률」)을 「전제한 ○○」 으로.
-    # 종전에는 단추 글이 「정상 수준」 으로 박혀 있어 세로선 판(증가율 경로의 역산 곡선)에 단추를 달지 않았다.
-    if 계열 and not all(re.search(r"정상 수준$", 이) for 이 in 계열):
-        단계["말"] = ("전제한 %s" % 계열[0]) if len(계열) == 1 else "전제한 값"
-    s = ['<svg class="viz viz-curve" viewBox="0 0 %d %d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg" data-steps="%s">' % (
-        W, H, _e(제목 or "그림"), _e(json.dumps(단계, ensure_ascii=False, separators=(",", ":"))))]
+    s = ['<svg class="viz viz-curve" viewBox="0 0 %d %d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">' % (W, H, _e(제목 or "그림"))]
     for g in 눈:
         s.append('<line x1="%d" x2="%.1f" y1="%.1f" y2="%.1f" class="viz-grid"/>' % (l, l + pw, Y(g), Y(g)))
         s.append('<text x="%d" y="%.1f" class="viz-tick" text-anchor="end" dominant-baseline="middle">%s</text>' % (l - 4, Y(g), G._눈금수(g)))
@@ -1030,7 +1034,18 @@ def 원가두선(표들, 제목=""):
     return 스트림(표들, 제목, 바닥0=False)
 
 
-그림들 = {"연결": 연결, "스트림": 스트림, "쌓기": 쌓기, "비중": 비중, "공장": 공장, "격자": 격자, "곡선": 곡선, "분포자리": 분포자리,
+def 비율추이(표들, 제목=""):
+    """선 하나 · 여럿의 추이. 값이 좁은 폭에서 움직이므로 눈금을 0 에서 시작하지 않는다(막대가 아니라 선)."""
+    return 스트림(표들, 제목, 바닥0=False)
+
+
+def 매출길(표들, 제목=""):
+    """가장 큰 매출 구분의 지난 실적과 세 시나리오(1.4.0). 선 끝의 금액을 표의 글 그대로(「3,274억 원」) 적는다.
+    「원」 을 떼면 쪽 틀이 레터에 없는 숫자로 읽어 그림 대신 값 표를 싣는다."""
+    return 스트림(표들, 제목, 원떼기="\0")
+
+
+그림들 = {"매출구성": 쌓기, "시장크기": 시장막대, "판매경로": 쌓기, "주주구성": 공장, "이익률추이": 비율추이, "몫추이": 스트림, "주가추이": 스트림, "매출길": 매출길, "연결": 연결, "스트림": 스트림, "쌓기": 쌓기, "비중": 비중, "공장": 공장, "격자": 격자, "곡선": 곡선, "분포자리": 분포자리,
         # 변수 절 그림. 이름이 다른 종류는 같은 그리개를 쓰되 그림 규칙(`그림규칙.json`)이 절마다 종류로 센다
         "동인": 쌓기, "레버리지": 쌓기, "투자": 쌓기, "FCFF": 쌓기, "TV몫": 쌓기, "인원": 스트림, "회전": 스트림, "정합": 공장,
         "WACC": 가로쌓기, "가로쌓기": 가로쌓기, "표본": 표본, "전파": 전파, "범위띠": 범위띠, "역산자": 범위띠,

@@ -25,8 +25,7 @@ SEC 는 DART(2스레드·0.5초)와 달리 **10요청/초**까지 허용한다(U
 중간 · 비싼 단계가 주식수 · 종가 · 주봉 · 차입금 · 조립에서 빼고(재무는 `운영` 단계가 companyfacts 로 받는다),
 그 사실을 화면에 적는다. 명단은 목록이든 C1 `핵심표본.json`(핵심 · 예비 · 운영 동종 전용 · 컷통과전체)이든 된다.
 
-  - 옛 판 `싼층` 은 기준일 종가(중간 층)까지 받아 **C1 이 사슬을 못 썼다**(유사기업-선정 스킬:
-    C1 은 싼 층만). 그래서 C1 이 frames 결합·규모대 판정·사업 서술 발췌를 손으로 조립했다
+  - 옛 판 `싼층` 은 기준일 종가(중간 층)까지 받아 **C1 이 사슬을 못 썼다**(C1 은 싼 층만). 그래서 C1 이 frames 결합·규모대 판정·사업 서술 발췌를 손으로 조립했다
     (증거 `_c1_frames_join.json`·`_c1_item1.json`·`_c1_view.txt`). 그 셋이 `후보표`·`사업발췌` 다.
   - 산출 이름은 **표본마다 갈린다** — `--표본`(기본: 명단 파일 이름). 옛 판은 넓은 표본 조립이
     `유사기업_재료.csv`·`2차통과.json`·`2차탈락.json` 을 덮었다.
@@ -966,9 +965,12 @@ def main():
                     help="운영 = peer_운영지표.py --미국(CP2b). 전부 = 싼층 → 중간 → 비싼 → 운영")
     ap.add_argument("--명단", default="후보_전체.json")
     ap.add_argument("--tickers", default=None, help="명단 파일 대신 직접 지정")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD", type=_날짜인자.인자형("iso"))
     ap.add_argument("--재무기준일", default=None, help="재무 자료 기준일 F YYYY-MM-DD — 비싼 층의 peer_차입금 · peer_조립_us(→ peer_βU_us)에 넘긴다"
-                                                   "(차입 · 현금 · 장부 값은 F 이하의 마지막 값). 비우면 평가기준일과 같다(날짜 둘)")
+                                                   "(차입 · 현금 · 장부 값은 F 이하의 마지막 값). 비우면 평가기준일과 같다(날짜 둘)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--지수", default="^GSPC", help="Yahoo 지수 티커 (저장 키는 _INX)")
     ap.add_argument("--대상", default=None, help="대상회사 티커")
     ap.add_argument("--대상주식수", default=None)

@@ -6,8 +6,8 @@
 계산하지 않는다. 글은 게이트를 지난 레터 그대로 블록 단위로 옮기고, 1쪽 요약 상자 · 작은 그림 · 핵심 숫자는 장부 키의 글만 쓴다.
 네 걸음
   1 재기: 모든 블록을 펼친 HTML 을 크롬(헤드리스)이 그리고, 블록 · 표 행 높이와 그림 글자 크기를 잰다(`자산/레터쪽.js`)
-  2 배치: 절마다 쪽 상한(`레터쪽설정.json`) 안에 필수 블록을 먼저, 남는 자리에 순위 차례로 넣는다.
-    들어가지 않는 블록은 부록 「본편에서 옮긴 글」 로 원래 차례대로 간다. 필수 블록만으로 넘치면 멈춘다(글을 자르지 않는다)
+  2 배치: 본편 쪽 수 상한은 없다(1.4.0). 문단은 모두 본편에 두고, 절 상한(`레터쪽설정.json`)이 있는 절만 그 몫을 넘는 표 · 그림을 순위 차례로 부록에 보낸다.
+    들어가지 않는 블록은 부록 「본편에서 옮긴 글」 로 원래 차례대로 간다. 안내는 본편 맨 앞에 한 번만 적는다. 그림이 다음 쪽으로 넘어가면 뒤 문단을 당겨 쪽 아래를 채운다
   3 칸 검사: 같은 크롬으로 최종 쪽 HTML 의 칸 넘침 · 빈 필수 칸 · 그림 글자 · 겹침 · 굵기 · 글꼴을 잰다
   4 PDF 찍기와 다시 읽기: 크롬 `--print-to-pdf` 뒤 PyMuPDF 로 쪽 수 · 쪽 크기 · 쪽 글자(HTML 과 차례까지) ·
     낱말 자리(잎 칸 안) · PDF 글꼴(키트 글꼴만 · Type3 0) · 로컬 경로를 본다
@@ -421,6 +421,9 @@ def _수칸(t):
     return t2 in ("-", "−") or (bool(re.search(r"\d", t2)) and len(t2) <= 26 and bool(_수꼴.match(t2)))
 
 
+빈칸글 = ("", "-", "\u2014", "\u2212")
+
+
 def 표조각나누기(머, 정, 행):
     """열이 상한을 넘으면 앞쪽 이름 열을 되풀이해 열을 나눈다. 돌려줌: [(머, 정, 행)]."""
     상한 = 설정["표열상한"]
@@ -434,8 +437,12 @@ def 표조각나누기(머, 정, 행):
     낸 = []
     for a in range(이름열, len(머), 몫):
         cols = list(range(이름열)) + list(range(a, min(a + 몫, len(머))))
-        낸.append(([머[c] for c in cols], [정[c] if c < len(정) else "---" for c in cols],
-                   [[r[c] if c < len(r) else "" for c in cols] for r in 행]))
+        줄들 = [[r[c] if c < len(r) else "" for c in cols] for r in 행]
+        if a > 이름열:                                        # 이어지는 조각은 값이 있는 행만 둔다. 이름뿐인 행을 되풀이하면 같은 표가 한 번 더 선다
+            줄들 = [r for r in 줄들 if any(re.sub(r"\*", "", c).strip() not in 빈칸글 for c in r[이름열:])]
+            if not 줄들:
+                continue
+        낸.append(([머[c] for c in cols], [정[c] if c < len(정) else "---" for c in cols], 줄들))
     return 낸
 
 
@@ -602,6 +609,37 @@ def 줄html(b, 조각, 범위, 꼴, 장=None, 재기키=None, 열=None):
 
 # ── 1쪽 작은 그림(장부 키의 글만) ──────────────────────────────────────
 
+def _글자리(가운데들, 폭들, W, 사이=6.0, 끝=2.0):
+    """가로 한 줄에 놓을 글들의 가운데 x(1.3.4). 원래 자리에서 가장 적게 옮겨 서로 겹치지 않고 그림(0~W) 밖으로 나가지 않게 한다.
+    다 놓을 자리가 없으면 사이를 줄인다."""
+    n = len(가운데들)
+    사이 = min(사이, max((W - 2 * 끝 - sum(폭들)) / max(n - 1, 1), 0.0))
+    차 = sorted(range(n), key=lambda i: (가운데들[i], i))
+    묶음 = []                                                 # [번호들, 왼쪽 끝, 폭]. 겹치는 이웃을 한 묶음으로 합쳐 원래 자리들의 평균에 둔다
+    for i in 차:
+        묶음.append([[i], 가운데들[i] - 폭들[i] / 2.0, 폭들[i]])
+        while True:
+            m = 묶음[-1]
+            m[1] = min(max(m[1], 끝), W - 끝 - m[2])
+            if len(묶음) < 2 or 묶음[-2][1] + 묶음[-2][2] + 사이 <= m[1] + 1e-9:
+                break
+            묶음.pop()
+            앞 = 묶음[-1]
+            앞[0] += m[0]
+            앞[2] += 사이 + m[2]
+            왼, 바람 = 0.0, []
+            for j in 앞[0]:
+                바람.append(가운데들[j] - 폭들[j] / 2.0 - 왼)
+                왼 += 폭들[j] + 사이
+            앞[1] = sum(바람) / len(바람)
+    낸 = [0.0] * n
+    for 번, 왼, _폭 in 묶음:
+        for j in 번:
+            낸[j] = 왼 + 폭들[j] / 2.0
+            왼 += 폭들[j] + 사이
+    return 낸
+
+
 def 작은범위(장):
     키들 = [설정["장부키"]["주당"].format(시=s) for s in ("비관", "기준", "낙관")]
     vs = [장.값(k) for k in 키들]
@@ -615,13 +653,20 @@ def 작은범위(장):
         hi = lo + 1
     W, L, R = 240, 34, 34
     x = lambda v: L + (v - lo) / (hi - lo) * (W - L - R)  # noqa: E731
+    값글 = [장.글(k, "어림주당") or "" for k in 키들]
+    자리 = _글자리([x(v) for v in vs], [max(_그림()._폭(a, 11), _그림()._폭(b, 11)) for a, b in zip(G["작은1이름"], 값글)], W)
+    틈 = min(abs(x(a) - x(b)) for a, b in zip(sorted(vs), sorted(vs)[1:]))
+    r = 6 if 틈 >= 12 else max(틈 / 2.0 + 1, 3)              # 값이 가까우면 점과 테두리도 줄여 서로 덮지 않게
     s = ['<svg class="viz 작은" viewBox="0 0 240 132" role="group" aria-label="%s">' % e(G["작은1머리"])]
     s.append('<rect class="작은띠" x="%.1f" y="58" width="%.1f" height="16"/>' % (x(vs[0]), max(x(vs[2]) - x(vs[0]), 1)))
     for i, (이름, k) in enumerate(zip(G["작은1이름"], 키들)):
-        cx = x(vs[i])
-        s.append('<circle class="작은점%s" cx="%.1f" cy="66" r="6"/>' % ("" if i == 1 else " 옅은", cx))
-        s.append('<text class="viz-label" x="%.1f" y="46" text-anchor="middle">%s</text>' % (cx, e(이름)))
-        s.append('<text class="viz-label viz-value viz-strong" x="%.1f" y="96" text-anchor="middle">%s</text>' % (cx, e(장.글(k, "어림주당") or "")))
+        cx, tx = x(vs[i]), 자리[i]
+        if abs(tx - cx) > 2:                                 # 비켜 놓은 글은 점과 가는 선으로 잇는다
+            s.append('<line class="작은이음" x1="%.1f" y1="49" x2="%.1f" y2="%.1f"/>' % (tx, cx, 66 - r))
+            s.append('<line class="작은이음" x1="%.1f" y1="%.1f" x2="%.1f" y2="85"/>' % (cx, 66 + r, tx))
+        s.append('<circle class="작은점%s" cx="%.1f" cy="66" r="%.1f"%s/>' % ("" if i == 1 else " 옅은", cx, r, "" if r == 6 else ' style="stroke-width:1"'))
+        s.append('<text class="viz-label" x="%.1f" y="46" text-anchor="middle">%s</text>' % (tx, e(이름)))
+        s.append('<text class="viz-label viz-value viz-strong" x="%.1f" y="96" text-anchor="middle">%s</text>' % (tx, e(값글[i])))
     주 = G["작은1주종가없음"]
     if 종 is not None:
         cx = x(종)
@@ -872,16 +917,32 @@ def 문서(몸, 제목, 그림규칙):
 
 # ── 크롬 ─────────────────────────────────────────────────────────────
 
+_맥후보 = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+         "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]
+
+
+def 브라우저후보():
+    """헤드리스 크롬 · 엣지 후보(차례대로): ① 환경변수 `CHROME_PATH` ② Windows 설치 경로 · 사용자 설치(LOCALAPPDATA)
+    ③ macOS 앱 묶음(/Applications 과 ~/Applications) ④ PATH 의 이름."""
+    낸 = [v for v in [os.environ.get("CHROME_PATH")] if v]
+    for 뿌 in [r"C:\Program Files (x86)", r"C:\Program Files"] + [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432", "LOCALAPPDATA")]:
+        if 뿌:
+            낸 += [os.path.join(뿌, r"Microsoft\Edge\Application\msedge.exe"), os.path.join(뿌, r"Google\Chrome\Application\chrome.exe")]
+    for x in _맥후보:
+        낸 += [x, os.path.join(os.path.expanduser("~"), x.lstrip("/"))]
+    for 이 in ("msedge", "chrome", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"):
+        w = shutil.which(이)
+        if w:
+            낸.append(w)
+    return [p for p in dict.fromkeys(낸) if os.path.isfile(p)]
+
+
 def 브라우저():
     for k in ("ADDER_브라우저", "ADDER_BROWSER"):
         v = os.environ.get(k)
         if v:
             return v if os.path.isfile(v) else None          # 사람이 짚은 경로만 쓴다
-    try:
-        import 레터모션  # noqa: PLC0415
-        후 = 레터모션.브라우저후보()
-    except Exception:                                         # noqa: BLE001
-        후 = []
+    후 = 브라우저후보()
     return 후[0] if 후 else None
 
 
@@ -935,17 +996,85 @@ def 고르기(블, 절설정):
                 if b["종류"] == 규["소제목앞"]:
                     낸.add(b["id"])
             continue
-        후 = [b for b in 블 if b["종류"] == 규.get("종류") and (not 규.get("맥락") or (b.get("맥락") or "").startswith(규["맥락"]))]
+        if 규.get("시작"):                               # 글의 첫머리로 찾는 문단(자리 번호가 회사마다 밀리는 줄)
+            낸 |= {b["id"] for b in 블 if b["종류"] == "문단" and (b.get("글") or "").startswith(규["시작"])}
+            continue
+        if 규.get("글속"):                               # 낱말이 모두 든 첫 문단
+            낸 |= {b["id"] for b in [b for b in 블 if b["종류"] == "문단" and (b.get("맥락") or "").startswith(규.get("맥락") or "")
+                                    and all(w in (b.get("글") or "") for w in 규["글속"])][:1]}
+            continue
+        if 규.get("그림종류"):
+            낸 |= {b["id"] for b in 블 if b["종류"] == "그림" and b.get("그림종류") == 규["그림종류"]}
+            continue
+        후 = [b for b in 블 if not 부록으로인가(b, 절설정) and b["종류"] == 규.get("종류") and (not 규.get("맥락") or (b.get("맥락") or "").startswith(규["맥락"]))]
         for n in 규.get("차례") or []:
             if 0 < n <= len(후):
                 낸.add(후[n - 1]["id"])
     낸 |= {b["id"] for b in 블 if b["고지"]}
-    return 낸
+    if 설정.get("문단본편") and not 절설정.get("자리"):       # 1.4.0. 글만 든 묶음은 늘 본편이다. 표 · 그림에 딸린 문장은 그 표 · 그림과 함께 간다
+        묶 = {}
+        for k, b in zip(_덧().한묶음(블), 블):
+            묶.setdefault(k, []).append(b)
+        낸 |= {b["id"] for v in 묶.values() if all(b["종류"] in ("문단", "목록", "인용") for b in v) for b in v}
+    짝 = _덧().한묶음(블)                                 # 여는 문장과 딸린 표 · 목록은 하나가 필수면 모두 필수다
+    필짝 = {k for k, b in zip(짝, 블) if b["id"] in 낸}
+    return {b["id"] for k, b in zip(짝, 블) if k in 필짝 and not 부록으로인가(b, 절설정)}
+
+
+def 돌아가며(덩이들):
+    """남길 차례. 같은 순위 안에서 소제목마다 한 덩이씩 돌아가며 고른다. 원문 차례로만 채우면 앞 소제목이 자리를 다 써서 뒤 소제목(경쟁)이 통째로 밀린다."""
+    셈, 낸 = {}, []
+    for v in 덩이들:
+        위 = min(b["순위"] for b in v)
+        k = (위, v[0].get("맥락") or "")
+        셈[k] = 셈.get(k, 0) + 1
+        낸.append((위, 셈[k], v))
+    return [v for _a, _b, v in sorted(낸, key=lambda x: x[:2])]
+
+
+def 빈풀이(블, 남):
+    """글이 있던 소제목 가운데 본편에 풀이 문단이 하나도 안 남은 것."""
+    글, 막힘 = [], set()
+    for b in 블:                                              # 풀이는 소제목의 첫 표 · 그림 앞에 선 문단이다. 뒤의 문단은 표에 딸린 말이다
+        if b["종류"] != "문단":
+            막힘.add(b.get("맥락"))
+        elif b.get("맥락") and b["맥락"] not in 막힘 and not (b.get("글") or "").startswith("출처:"):
+            글.append(b)
+    산 = {b["맥락"] for b in 글 if b["id"] in 남}
+    return list(dict.fromkeys(b["맥락"] for b in 글 if b["맥락"] not in 산))
+
+
+def _덧():
+    import 레터본편덧  # noqa: PLC0415
+    return 레터본편덧
+
+
+def 부록으로인가(b, 절설정):
+    """본편에 두지 않고 늘 부록으로 보내는 표: 설정 「부록먼저」 제목의 표와 값이 모두 0 인 표."""
+    if b["종류"] != "표":
+        return False
+    return any(w in (b.get("제목") or "") for w in 절설정.get("부록먼저") or []) or _덧().영표인가(b)
 
 
 def 절머리말(제목):
     """절 제목의 머리(「 : 」 앞). 절 설정 · 핵심 숫자는 번호가 아니라 이 머리로 찾는다(회사마다 절 수가 달라 번호가 밀린다)."""
     return 제목.split(" : ")[0].strip()
+
+
+def _당길문단(x):
+    """앞의 그림 · 표보다 먼저 놓아도 뜻이 서는 문단인가(소제목이 없고, 뒤 표를 여는 문장도 앞 표를 읽는 문장도 아니다)."""
+    b = x.get("블") or {}
+    글 = b.get("글") or ""
+    return (x["종류"] == "조각" and b.get("종류") == "문단" and not x.get("붙음") and not b.get("소제목") and not b.get("고지") and not b.get("합본")
+            and not _덧().이끄는문장인가(글) and not _덧()._표주석.match(글) and not re.search(r"(?:위|이|앞|앞의) (?:표|그림)", 글))
+
+
+def 빈몫(쪽들, H):
+    """쪽 아래에 빈 자리의 합(쪽 수로). 마지막 쪽은 세지 않는다."""
+    def 높이(x, r):
+        행 = x.get("행")
+        return x["h"] if r is None or not 행 else x["h"] - sum(행) + sum(행[r[0]:r[1]])
+    return sum(max(0.0, 1 - sum(높이(x, r) for x, r in 쪽) / H) for 쪽 in 쪽들[:-1])
 
 
 def 쪽나누기(항목, H):
@@ -956,11 +1085,21 @@ def 쪽나누기(항목, H):
     i = 0
     오류 = []
 
+    항목 = list(항목)
+
     def 새쪽():
         nonlocal 지금, 씀
         if 지금:
             쪽들.append(지금)
         지금, 씀 = [], 0.0
+
+    def 당기기(j):
+        """그림 · 표(항목 j 까지)가 다음 쪽으로 넘어갈 때, 바로 뒤에 이어지는 문단 가운데 남은 자리에 드는 것을 당겨 놓는다. 표를 읽는 법 · 출처처럼 앞의 것에 기댄 문장은 두고 간다."""
+        nonlocal 씀
+        while j + 1 < len(항목) and _당길문단(항목[j + 1]) and 씀 + 항목[j + 1]["h"] <= H:
+            x = 항목.pop(j + 1)
+            지금.append((x, None))
+            씀 += x["h"]
 
     while i < len(항목):
         j = i
@@ -975,6 +1114,8 @@ def 쪽나누기(항목, H):
         else:
             첫몫 = 앞h + 끝["h"]
         if 씀 + 첫몫 > H and 지금:
+            if 끝["종류"] == "조각" and 끝["블"]["종류"] in ("그림", "표") and not any((x.get("블") or {}).get("소제목") for x in 묶) and not any(x["종류"] != "조각" for x in 묶):
+                당기기(j)
             새쪽()
         for x in 묶[:-1]:
             지금.append((x, None))
@@ -1099,11 +1240,10 @@ def 레터짓기(md, 장부원, 출력, 이름=None, pdf=True, 쪽그림=(), 알
         return 1, 결과
 
     # 1 재기
-    재 = []
+    재 = [옮김html("앞", "옮김:앞")]
     for 절 in 절들:
         재.append(부띠html(_부(절["번"]) or "-", "부띠:%s" % 절["번"]))
         재.append(절머리html(절["번"], 절["제목"], "절머리:%s" % 절["번"], 표지=False))
-        재.append(옮김html(절["번"], "옮김:%s" % 절["번"]))
     for x in 부록절:
         재.append(절머리html("", x["제목"], "부록머리:%s" % x["제목"], 표지=False))
     for 절 in 절들:
@@ -1182,35 +1322,44 @@ def 레터짓기(md, 장부원, 출력, 이름=None, pdf=True, 쪽그림=(), 알
             부 = _부(번)
             머h = 조["절머리:%s" % 번]["h"] + (조["부띠:%s" % 번]["h"] if 부 != 앞부 else 0)
             앞부 = 부
-            옮h = 조["옮김:%s" % 번]["h"]
             상한 = cfg.get("상한")
             예산 = None if (상한 is None or 자리 == "끝") else 상한 * H
             필 = [b for b in 절["블"] if b["필수"]]
-            선 = sorted([b for b in 절["블"] if not b["필수"]], key=lambda b: b["순위"])
-            필h = 머h + sum(높이(b, 본편꼴(b)) for b in 필) + (옮h if 선 else 0)
+            짝 = _덧().한묶음(절["블"])
+            덩 = {}
+            for k, b in zip(짝, 절["블"]):
+                if not b["필수"]:
+                    덩.setdefault(k, []).append(b)
+            # 묶음에 부록으로 보낼 표가 들었으면 그 묶음은 통째로 부록이다
+            선 = sorted((v for v in 덩.values() if not any(부록으로인가(b, cfg) for b in v)), key=lambda v: min(b["순위"] for b in v))
+            선 = 돌아가며(선)
+            필h = 머h + sum(높이(b, 본편꼴(b)) for b in 필)
+            if 예산 is not None and 필h > 예산 + 0.5 and 설정.get("문단본편"):
+                예산 = 필h                                     # 글은 줄이지 않는다. 이 절의 다른 표 · 그림만 부록으로 간다
             if 예산 is not None and 필h > 예산 + 0.5:
                 넘.append("필수 블록만으로 쪽 상한을 넘음: %s절 (%.0fpx > 상한 %.0fpx)" % (번, 필h, 예산))
             남 = {b["id"] for b in 필}
             씀 = 필h
             그림수 = sum(1 for b in 필 if b["종류"] == "그림")
             한도 = None if 예산 is None else max(예산 * f, 필h)
-            for b in 선:
-                h = 높이(b, 본편꼴(b))
-                if b["종류"] == "그림" and 그림수 >= 설정["그림상한"]:
+            for v in 선:
+                h = sum(높이(b, 본편꼴(b)) for b in v)
+                그 = sum(1 for b in v if b["종류"] == "그림")
+                if 그 and 한도 is not None and 그림수 >= 설정["그림상한"]:
                     continue
                 if 한도 is None or 씀 + h <= 한도:
-                    남.add(b["id"])
+                    남 |= {b["id"] for b in v}
                     씀 += h
-                    그림수 += b["종류"] == "그림"
-            if len(남) == len(모든id) and 선:
-                씀 -= 옮h
+                    그림수 += 그
             배[번] = {"남김": [i for i in 모든id if i in 남], "옮김": [i for i in 모든id if i not in 남], "자리": "본편",
-                     "상한": 상한, "가용px": round(H, 2), "쓴px": round(씀, 2), "필수px": round(필h, 2), "상한px": None if 예산 is None else round(예산, 2)}
+                     "빈풀이": 빈풀이(절["블"], 남) if cfg.get("소제목풀이") else [], "상한": 상한, "가용px": round(H, 2), "쓴px": round(씀, 2), "필수px": round(필h, 2), "상한px": None if 예산 is None else round(예산, 2)}
         return 배, 넘
 
     def 본편항목(배):
         항 = []
         앞부 = None
+        if any(x["옮김"] for x in 배.values()):                 # 안내는 본편 맨 앞에 한 번. 절 끝마다 되풀이하지 않는다
+            항.append({"종류": "옮김", "h": 조["옮김:앞"]["h"], "붙음": True, "html": 옮김html("앞"), "키": "옮김:앞"})
         for 절 in 절들:
             번 = 절["번"]
             if 배[번]["자리"] != "본편":
@@ -1221,21 +1370,23 @@ def 레터짓기(md, 장부원, 출력, 이름=None, pdf=True, 쪽그림=(), 알
             앞부 = 부
             항.append({"종류": "절머리", "h": 조["절머리:%s" % 번]["h"], "붙음": True, "html": 절머리html(번, 절["제목"]), "키": "절머리:%s" % 번, "절": 번})
             남 = set(배[번]["남김"])
-            for b in 절["블"]:
-                if b["id"] not in 남:
-                    continue
+            남블 = [b for b in 절["블"] if b["id"] in 남]
+            for j, b in enumerate(남블):
+                뒤 = 남블[j + 1] if j + 1 < len(남블) else None
+                # 여는 문장과 소제목을 이고 선 문단은 바로 뒤의 표 · 목록과 같은 쪽에 둔다
+                붙음 = b["종류"] == "문단" and 뒤 is not None and 뒤["종류"] in ("표", "목록") and not 뒤.get("소제목") and (
+                    bool(b.get("소제목")) or _덧().이끄는문장인가(b.get("글")))
                 꼴 = 본편꼴(b)
                 if b["종류"] == "그림" and 꼴 == "값":
                     b["_값알림"] = G["그림값알림"] if 그림판정[b["id"]]["큰"] or 그림판정[b["id"]]["본편"] else G["그림값알림부록없음"]
                 for 조각 in 블록몸(b, 꼴):
                     r = 조["%s|%s|%s" % (b["id"], 꼴, 조각[0])]
-                    항.append({"종류": "조각", "h": r["h"], "행": r.get("행") if 조각[3] is not None else None, "붙음": False,
+                    항.append({"종류": "조각", "h": r["h"], "행": r.get("행") if 조각[3] is not None else None,
+                              "붙음": 붙음,
                               "블": b, "조각": 조각, "꼴": 꼴, "키": "%s|%s|%s" % (b["id"], 꼴, 조각[0]), "열": r.get("열")})
-            if 배[번]["옮김"]:
-                항.append({"종류": "옮김", "h": 조["옮김:%s" % 번]["h"], "붙음": False, "html": 옮김html(번), "키": "옮김:%s" % 번})
         return 항
 
-    줄 = 설정["줄이기"]
+    줄, 쪽상한 = 설정["줄이기"], 설정["쪽수"]["본편상한"]         # 쪽상한 None: 줄이지 않는다
     f = 줄["시작"]
     while True:
         배, 넘 = 고르기배치(f)
@@ -1246,12 +1397,13 @@ def 레터짓기(md, 장부원, 출력, 이름=None, pdf=True, 쪽그림=(), 알
             return 1, 결과
         항 = 본편항목(배)
         본쪽, 쪽오류 = 쪽나누기(항, H)
-        if len(본쪽) <= 설정["쪽수"]["본편상한"] or f <= 줄["끝"] + 1e-9:
+        if 쪽상한 is None or len(본쪽) <= 쪽상한 or f <= 줄["끝"] + 1e-9:
             break
         f = round(f - 줄["걸음"], 4)
     걸 += 쪽오류
-    if len(본쪽) > 설정["쪽수"]["본편상한"]:
-        걸.append("본편 쪽 수 %d > 상한 %d" % (len(본쪽), 설정["쪽수"]["본편상한"]))
+    걸 += ["소제목 「%s」 의 풀이가 본편에 0개다(%s절)" % (이, 번) for 번, x in 배.items() for 이 in x.get("빈풀이") or []]
+    if 쪽상한 is not None and len(본쪽) > 쪽상한:
+        걸.append("본편 쪽 수 %d > 상한 %d" % (len(본쪽), 쪽상한))
 
     # 쪽 번호와 차례
     첫본 = 설정["쪽수"]["삼분"] + 1
@@ -1345,7 +1497,7 @@ def 레터짓기(md, 장부원, 출력, 이름=None, pdf=True, 쪽그림=(), 알
 
     배치 = {"형식": "레터쪽배치 1", "회사": 회사, "가용px": round(H, 2), "줄임": f,
           "쪽수": {"삼분": 2, "본편": len(본쪽), "끝": 1, "레터": 2 + len(본쪽) + 1, "부록": len(부쪽)},
-          "절": 배, "차례": 차례, "그림": 그림판정, "부록그림": [b["id"] for b in 그림옮김],
+          "빈쪽몫": round(빈몫(본쪽, H), 2), "절": 배, "차례": 차례, "그림": 그림판정, "부록그림": [b["id"] for b in 그림옮김],
           "삼분자리없음": 삼남, "장부빈키": sorted(set(장.빈)), "장부쓴키": sorted(장.쓴),
           "본편쪽": [[(x.get("키") or x["종류"]) + ("" if r is None else "#%d-%d" % r) for x, r in 쪽] for 쪽 in 본쪽],
           "부록쪽": [[(x.get("키") or x["종류"]) + ("" if r is None else "#%d-%d" % r) for x, r in 쪽] for 쪽 in 부쪽]}
@@ -1416,8 +1568,9 @@ def 숫자마디(t):
 def _틀검사(검레, 검부, 배치, 절들, 장, md, 레터html, 부록html, 걸, 판):
     """DOM 결과와 배치로 Q1-가 2~5 · 9~11 · 13, Q2-나 를 본다."""
     쪽수 = 배치["쪽수"]
-    if not (4 <= 쪽수["레터"] <= 설정["쪽수"]["삼분"] + 설정["쪽수"]["본편상한"] + 설정["쪽수"]["끝"]):
-        걸.append("레터 쪽 수 %d 가 4~%d 밖" % (쪽수["레터"], 설정["쪽수"]["삼분"] + 설정["쪽수"]["본편상한"] + 설정["쪽수"]["끝"]))
+    위 = 설정["쪽수"]["삼분"] + 설정["쪽수"]["본편상한"] + 설정["쪽수"]["끝"] if 설정["쪽수"]["본편상한"] is not None else None
+    if 쪽수["레터"] < 4 or 위 is not None and 쪽수["레터"] > 위:
+        걸.append("레터 쪽 수 %d 가 %s 밖" % (쪽수["레터"], "4~%d" % 위 if 위 is not None else "4 이상"))
     if len(검레["쪽"]) != 쪽수["레터"] or len(검부["쪽"]) != 쪽수["부록"]:
         걸.append("HTML 쪽 수가 배치와 다름")
     for 검 in (검레, 검부):
@@ -1444,12 +1597,17 @@ def _틀검사(검레, 검부, 배치, 절들, 장, md, 레터html, 부록html, 
         if 남 | 옮 != set(전) or 남 & 옮 or 안남 or 안옮:
             걸.append("블록 보존 어긋남: %s절 (빠짐 %d · 겹침 %d · 레터에 없음 %s · 부록에 없음 %s)" % (
                 번, len(set(전) - 남 - 옮), len(남 & 옮), 안남[:3], 안옮[:3]))
-        if 옮 and b["자리"] == "본편" and 번 not in 옮김칸:
-            걸.append("옮김 줄 없음: %s절" % 번)
+        글옮 = [x for x in 고르기(절["블"], 절["설정"]) if x in 옮] if b["자리"] == "본편" else []
+        if 글옮:
+            걸.append("본편에 둘 글이 부록으로 감: %s절 %s" % (번, 글옮[:3]))
+        for g in _덧().잘림들(절["블"], 남) if 남 else ():
+            걸.append("여는 문장만 남고 딸린 표나 목록이 없음: %s절 「%s」" % (번, g))
         if b.get("상한px") is not None and b["쓴px"] > b["상한px"] + 0.5:
             걸.append("절 상한 넘음: %s절 %.0fpx > %.0fpx" % (번, b["쓴px"], b["상한px"]))
         보존[번] = {"전체": len(전), "남김": len(남), "옮김": len(옮), "쓴px": b.get("쓴px"), "상한px": b.get("상한px")}
     판["절"] = 보존
+    if 옮김칸 != ({"앞"} if any(x["옮김"] for x in 배치["절"].values()) else set()):
+        걸.append("부록 안내가 본편 맨 앞 한 번이 아님: %s" % sorted(옮김칸))
     # 차례
     실제 = {}
     for p in 검레["쪽"]:
@@ -1650,20 +1808,22 @@ _외부꼴 = re.compile(r"<(?:link|script|img|image|iframe|source|video|audio|em
                     r"|url\(\s*[\"']?\s*(?:https?:)?//[^)\s\"']*|@import\b[^;]*", re.I)
 # 화면 쪽: (절 키(레터인터랙티브.절앞말) · 제목 · 새 그림 · 게이트 모듈)
 화면쪽들 = (("매출", "판매단가와 지난 사이클", ("판가",), ()),
+          ("매출", "세 시나리오의 해마다 매출", ("매출길",), ()),       # 1.4.0. 판매단가를 나누지 않은 회사. 화면판짓기가 둘 가운데 하나만 세운다
           ("영구", "할인율과 영구기간 이익률을 같이 움직이면", ("열지도",), ("격자",)),
           ("주주가치", "영업가치에서 주주가치까지", ("브리지",), ("모션",)),
           ("시나리오", "세 시나리오의 길", ("경로",), ("시나리오",)),
           ("민감도", "어느 가정이 값을 크게 흔드나", ("토네이도",), ("손잡이", "분포", "풋볼")),
           ("역산", "지금 주가가 깔고 있는 가정", (), ("역산",)))
 화면쪽말 = {
+    "매출길": "단추로 시나리오를 바꾸면 해마다의 전체 매출이 바뀝니다. 회색 막대는 지난 실적입니다.",
     "매출": "막대는 예측 해의 판매단가 변동률, 선은 영업이익률입니다. 회색 점은 지난 실적의 영업이익률이라 지난 사이클의 높낮이와 이번 추정의 길을 한 그림에서 견줍니다.",
     "영구": "칸마다 할인율(WACC)과 영구기간 영업이익률을 같이 바꾼 주당가치입니다. 굵은 테두리 칸이 기준 시나리오입니다.",
     "주주가치": "영업가치에서 출발해 비영업자산과 현금을 더하고 부채를 뺀 길입니다. 단추로 시나리오를 바꾸면 막대가 그 시나리오의 값으로 바뀝니다.",
     "시나리오": "단추로 시나리오를, 탭으로 매출 · 영업이익률 · 회사에 남는 현금흐름 · 판매단가 변동률을 바꿉니다. 옅은 선은 다른 두 시나리오입니다.",
-    "민감도": "가정 하나만 비관 또는 낙관 값으로 바꾸고 나머지는 기준에 둔 주당가치입니다. 막대가 길수록 값을 크게 흔드는 가정입니다.",
+    "민감도": "가정 하나만 비관 또는 낙관 값으로 바꾸고 나머지는 기준에 둔 주당가치입니다. 막대가 길수록 주당가치를 크게 바꾸는 가정입니다.",
     "역산": "지금 주가가 성립하려면 가정이 어디에 있어야 하는지 봅니다.",
 }
-그림머리 = {"경로": "세 시나리오의 길", "판가": "판매단가 변동률과 영업이익률", "토네이도": "가정 하나씩 바꾼 주당가치",
+그림머리 = {"매출길": "세 시나리오의 해마다 매출", "경로": "세 시나리오의 길", "판가": "판매단가 변동률과 영업이익률", "토네이도": "가정 하나씩 바꾼 주당가치",
           "브리지": "가치 브리지", "열지도": "할인율과 영구기간 영업이익률"}
 _화면css = """
 @media screen{
@@ -1889,8 +2049,14 @@ def _핵심줄(키, 그, 값표):
     return 줄
 
 
+def 단가움직임(그, 값표):
+    """판매단가 변동률이 한 칸이라도 0 이 아닌가. 모두 0 이면 회사가 가격을 나누지 않은 것이라 가격 그림의 막대가 모두 비어 뜻이 없다(1.4.0)."""
+    칸 = [값표.get("%s|%s" % (k[0], k[1])) for x in (그 or {}).get("판가") or [] for 벌 in (x.get("시") or {}).values() for k in 벌 if k]
+    return any(x and isinstance(x[0], (int, float)) and abs(x[0]) > 1e-12 for x in 칸)
+
+
 def _그림칸(종):
-    단 = '<div class="lg-단추" aria-label="시나리오"></div>' if 종 in ("경로", "판가", "브리지") else ""
+    단 = '<div class="lg-단추" aria-label="시나리오"></div>' if 종 in ("경로", "판가", "브리지", "매출길") else ""
     탭 = '<div class="lg-탭" aria-label="그림 고르기"></div>' if 종 == "경로" else ""
     return ('<figure class="lg" data-레터그림="%s"><figcaption class="lg-머">%s</figcaption>%s%s<div class="lg-몸"></div>'
             '<div class="lg-풀이" aria-live="polite">막대 · 점 · 칸에 마우스를 올리면 값이 여기 나옵니다</div><p class="lg-설명"></p></figure>'
@@ -1911,7 +2077,7 @@ def _화면쪽html(회사, 키, 번, 절제목, 제목, 말, 핵, 그림들, 모
 
 def _할일(그림들, 모듈들):
     줄 = []
-    if any(x in 그림들 for x in ("경로", "판가", "브리지")):
+    if any(x in 그림들 for x in ("경로", "판가", "브리지", "매출길")):
         줄.append("시나리오 단추를 누르면 그림이 그 시나리오의 값으로 바뀝니다.")
     if 그림들:
         줄.append("막대 · 점 · 칸에 마우스를 올리면 아래 띠에 그 값이 나옵니다.")
@@ -1934,10 +2100,13 @@ def 화면판짓기(바탕, 레터쪽글, 부록쪽글, 배치, 장원):
     쪽수 = 배치.get("쪽수") or {}
     끝본편 = max(1, int(쪽수.get("레터") or 1) - int(쪽수.get("끝") or 0))
     모듈 = dict(조["모듈"])
-    그림있음 = {"경로": bool(그 and 그.get("경로")), "판가": bool(그 and 그.get("판가")), "토네이도": bool(그 and 그.get("토네이도")),
+    가격 = 단가움직임(그, 값표)
+    그림있음 = {"경로": bool(그 and 그.get("경로")), "판가": 가격, "매출길": bool(그 and 그.get("경로")) and not 가격, "토네이도": bool(그 and 그.get("토네이도")),
              "브리지": bool(그 and 그.get("브리지")), "열지도": bool(그 and 그.get("열지도"))}
     끼울, 놓인, 쓴모듈 = {}, {}, set()
     for 키, 쪽제목, 그림들, 모듈들 in 화면쪽들:
+        if 그림들 == (("매출길",) if 가격 else ("판가",)):
+            continue
         그림들 = [x for x in 그림들 if 그림있음[x]]
         덩 = [모듈[x] for x in 모듈들 if x in 모듈]
         손 = [s for k, s in 조["손잡이"] if k == 키]
@@ -1945,7 +2114,7 @@ def 화면판짓기(바탕, 레터쪽글, 부록쪽글, 배치, 장원):
             continue
         자 = _절자리(차례, 키)
         번, 절제목, 끝쪽 = 자 if 자 else ("", 쪽제목, 끝본편)
-        끼울.setdefault(끝쪽, []).append(_화면쪽html(회사, 키, 번, 절제목, 쪽제목, 화면쪽말.get(키, ""), _핵심줄(키, 그, 값표), 그림들, 손 + 덩))
+        끼울.setdefault(끝쪽, []).append(_화면쪽html(회사, 키, 번, 절제목, 쪽제목, 화면쪽말.get("매출길" if "매출길" in 그림들 else 키, ""), _핵심줄(키, 그, 값표), 그림들, 손 + 덩))
         for x in 그림들:
             놓인["그림:" + x] = 끝쪽
         for x in 모듈들:

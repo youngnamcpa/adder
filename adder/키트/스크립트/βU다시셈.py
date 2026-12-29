@@ -110,7 +110,7 @@ def _산업다시(산업, b):
     s["비교"] = [{"지역": x["지역"], "산업βU": x["βU현금보정"], "비": b / x["βU현금보정"]} for x in 기준들]
     밖 = [c for c in s["비교"] if abs(c["비"] - 1) > 폭]
     s["★"] = bool(기준들) and len(밖) == len(s["비교"])
-    s["문장"] = ("핵심 중앙값 βU %.3f 대 다모다란 「%s」 현금보정 βU %s%s" % (
+    s["문장"] = ("핵심 평균 βU %.3f 대 다모다란 「%s」 현금보정 βU %s%s" % (
         b, s["줄"], " · ".join("%s %.3f(%.0f%%)" % (c["지역"], c["산업βU"], c["비"] * 100) for c in s["비교"]) or "없음",
         " — ★ 둘 다 ±%d%% 밖(표본이 업종 위험을 못 담는지 본다 — 해외 동종 경로 · 산업 βU 대안 사양)" % (폭 * 100)
         if s["★"] else ""))
@@ -140,7 +140,7 @@ def _요약(d, 꼴, 공통, ERP):
         제외 = 조립세방식([z for z in 핵 if z.get("βU_현금보정") is not None and not z.get("미래사업슬롯")], 공통, "βU_현금보정", "현금비중")
         요["미래사업슬롯"] = {"포함": 포함, "제외": 제외}
         if 포함.get("표본수") and 제외.get("표본수"):
-            차 = abs(포함["(b)개별중앙값_기본"] - 제외["(b)개별중앙값_기본"])
+            차 = abs(포함["(b)개별평균_기본"] - 제외["(b)개별평균_기본"])
             요["미래사업슬롯"].update({"중앙값차": 차, "경보": 차 > 0.15})
     if 꼴 == "US" and any(z.get("βU_담보부제외") for z in 핵):
         대조 = [dict(z, βU=(z.get("βU_담보부제외") or z.get("βU"))) for z in 핵]
@@ -162,8 +162,8 @@ def _요약(d, 꼴, 공통, ERP):
 def 기본값(d):
     b = ((d.get("본값") or {}).get("핵심") or {})
     return {"기본값": (b.get("기본값") or {}).get("값"), "기본값출처": (b.get("기본값") or {}).get("출처"),
-            "본값b": (b.get("본값") or {}).get("(b)개별중앙값_기본"), "본값n": (b.get("본값") or {}).get("표본수", 0),
-            "포함b": (b.get("포함") or {}).get("(b)개별중앙값_기본")}
+            "본값b": (b.get("본값") or {}).get("(b)개별평균_기본"), "본값n": (b.get("본값") or {}).get("표본수", 0),
+            "포함b": (b.get("포함") or {}).get("(b)개별평균_기본")}
 
 
 def 다시셈(d, 기준일=None, 세율=None, 출처=None):
@@ -192,12 +192,12 @@ def 다시셈(d, 기준일=None, 세율=None, 출처=None):
     bv["핵심"] = 요["핵심"]["본값규칙"]
     bv["판정"] = bv["핵심"].get("판정")
     bv["기본값"] = bv["핵심"].get("기본값")
-    bv["산업대조"] = _산업다시(bv.get("산업대조"), (bv["핵심"].get("본값") or {}).get("(b)개별중앙값_기본"))
+    bv["산업대조"] = _산업다시(bv.get("산업대조"), (bv["핵심"].get("본값") or {}).get("(b)개별평균_기본"))
     # 1.1.3(B1) — 그날의 βU 규칙 전체: 정밀도 가중 축소(조립기와 같은 함수). 세 겹의 ② 는 다시 셈한 본값 (b)(표본 셋 이상)로 바꿔 넣는다
     b = bv["핵심"].get("본값") or {}
     겹 = copy.deepcopy(bv.get("세겹")) if isinstance(bv.get("세겹"), dict) else None
     if 겹 is not None:
-        겹["전체중앙값"] = b.get("(b)개별중앙값_기본") if b.get("표본수", 0) >= 본.기본값최소표본 else None
+        겹["전체평균"] = b.get("(b)개별평균_기본") if b.get("표본수", 0) >= 본.기본값최소표본 else None
     축소다시(d, 겹=겹)
     return d, n
 
@@ -224,12 +224,13 @@ def 축소다시(d, 이동=None, 사전지역=None, 서열W=None, 겹=None):
     if 종류(d) == "병합" and isinstance(bv.get("세겹"), dict):
         bv["세겹"]["축소규칙"] = 축
     bv["축소"] = 축
-    # 개정안 1-1. 그날의 규칙: βU 대체 순서가 기본이다. 옛 산출의 「축소」 는 그때의 기본값이라 순서로 바꾼다(본값 · 세겹은 사람이 고른 것이라 둔다)
+    # 그날의 규칙: βU 차례(`대체순서`)가 기본이다. 옛 산출의 「축소」 는 그때의 기본값이라 순서로 바꾼다(본값 · 세겹은 사람이 고른 것이라 둔다)
     if (bv.get("기본값규칙") or "축소") == "축소":
         bv["기본값규칙"] = "순서"
     기 = d.get("기준일") or (d.get("머리") or {}).get("기준일")
     순 = 본.대체순서(_핵(d["표"]), bv.get("산업대조"), bv.get("대상자체"), bv.get("대상자체판정"), 기, 사전지역,
-                 환율=(d.get("머리") or {}).get("환율") if isinstance(d.get("머리"), dict) else None)   # 규모 비교 환율(병합 표 머리)
+                 환율=(d.get("머리") or {}).get("환율") if isinstance(d.get("머리"), dict) else None,   # 규모 비교 환율(병합 표 머리)
+                 해외행=본.해외보강행(d["표"]), 해외없음=((d.get("머리") or {}).get("동종명단") or {}).get("해외없음까닭") if isinstance(d.get("머리"), dict) else None)
     bv["순서"] = 순
     if bv["기본값규칙"] == "순서" and isinstance(핵, dict) and 핵:
         if "기본값_옛규칙" not in 핵:
@@ -246,7 +247,7 @@ def 병합다시(d, 폴더, 대체=None):
     import peer_병합 as 병                             # noqa: PLC0415
     머 = d.get("머리") or {}
     with tempfile.TemporaryDirectory() as 임:
-        입력 = []
+        입력, 보강 = [], []
         for o in 머.get("입력") or []:
             p = os.path.join(폴더, o["파일"])
             if 대체 and o["파일"] in 대체:
@@ -254,10 +255,13 @@ def 병합다시(d, 폴더, 대체=None):
                 json.dump(대체[o["파일"]], io.open(p, "w", encoding="utf-8"), ensure_ascii=False, default=str)
             if not os.path.exists(p):
                 raise ValueError("병합 입력이 없다 — %s" % o["파일"])
-            입력.append((p, bool(o.get("전부핵심"))))
+            if o.get("해외보강"):
+                보강.append((p, o["해외보강"]))
+            else:
+                입력.append((p, bool(o.get("전부핵심"))))
         with contextlib.redirect_stdout(io.StringIO()):          # 병합 경보는 산출의 `병합경보` 칸에 남는다
-            새 = 병.병합(입력, None, 머.get("기준일"), None)
-    b = (새["본값"]["핵심"].get("본값") or {}).get("(b)개별중앙값_기본")
+            새 = 병.병합(입력, None, 머.get("기준일"), None, 해외보강=보강, 동종명단=머.get("동종명단"))
+    b = (새["본값"]["핵심"].get("본값") or {}).get("(b)개별평균_기본")
     새["본값"]["산업대조"] = _산업다시((d.get("본값") or {}).get("산업대조"), b)
     for k in ("쓰는법",):
         if k in (d.get("본값") or {}):
@@ -398,7 +402,7 @@ def 축소명령(경로, 비교=None, 사전지역=None, 산업줄=None, 가정�
                 알.append("대상 티커를 몰라 자체 회귀를 더하지 못했다(가정 메타.티커)")
     if 산업줄:
         import 산업베타 as _ib                                # noqa: PLC0415
-        b = ((bv.get("핵심") or {}).get("본값") or {}).get("(b)개별중앙값_기본")
+        b = ((bv.get("핵심") or {}).get("본값") or {}).get("(b)개별평균_기본")
         옛 = bv.get("산업대조")
         새 = _ib.대조값(None, b, d.get("기준일") or (d.get("머리") or {}).get("기준일"), 산업줄, 사전지역 or (옛 or {}).get("지역"))
         if not 새.get("산업"):
@@ -461,7 +465,7 @@ def main(argv=None):
                                                             (" — 경보 · 문턱까지 올린 βU %.4f" % s["하한βU"]) if s["경보"] else ""))
     순 = (d.get("본값") or {}).get("순서") or {}
     if 순:
-        print("  βU 대체 순서 %s%s" % (순.get("근거글"), " [기본값으로 씀]" if (d.get("본값") or {}).get("기본값규칙") == "순서" else " [참고]"))
+        print("  βU 차례 %s%s" % (순.get("근거글"), " [기본값으로 씀]" if (d.get("본값") or {}).get("기본값규칙") == "순서" else " [참고]"))
         for q in 순.get("문항") or []:
             print("    문항: %s" % q)
     print("→ %s" % 출)

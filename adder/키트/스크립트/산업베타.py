@@ -8,7 +8,7 @@ market_data.py 가 Rf·ERP·회사채·합성등급 스프레드는 받는데 �
 **C2 기본 산출에 붙는다.** 종전에는 서열(⑲)이 깨진 뒤에만 부르는 도구라, 유사기업 βU 가 산업 βU 의
 4분의 1~3분의 2 인 판(국내 동종이 적은 플랫폼 · 게임 · 유통)이 자동으로 걸리지 않았다. 이제 조립기(`peer_조립.py` ·
 `peer_βU_us.py` · `peer_병합.py`)가 `대조값()` 으로 대상회사의 매핑 줄(GLOBAL · 지역) 현금보정 βU 를 표 머리에 싣고,
-핵심 중앙값이 그 둘 모두에서 ±30% 넘게 갈리면 ★ 를 단다.
+핵심 평균이 그 둘 모두에서 ±30% 넘게 갈리면 ★ 를 단다.
 
     python 스크립트/산업베타.py --지역 EM --산업 "Construction Supplies" "Engineering/Construction"
     python 스크립트/산업베타.py --회사 "<영문 회사명>"        # 매핑표에서 그 회사의 줄을 찾는다
@@ -55,7 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 머리 = {"User-Agent": "Mozilla/5.0 (compatible; DCF-research/1.0)"}
 지역이름 = {"emerging markets": "EM", "united states": "US", "japan": "JAPAN"}
 미국거래소 = ("NYSE:", "NasdaqGS:", "NasdaqGM:", "NasdaqCM:", "NYSEAM:", "NYSEArca:", "BATS:")
-대조폭 = 0.30          # 핵심 중앙값이 산업 βU 의 ±30% 밖이면 ★(GLOBAL · 지역 둘 다 밖일 때)
+대조폭 = 0.30          # 핵심 평균이 산업 βU 의 ±30% 밖이면 ★(GLOBAL · 지역 둘 다 밖일 때)
 
 
 def 받기(이름, 조용=False):
@@ -409,15 +409,20 @@ def 사명줄(회사명):
     return str(d.get("Industry Group") or "").strip(), 지역이름.get(str(d.get("Broad Group") or "").strip().lower(), "GLOBAL"), d
 
 
+def _업종줄설정():
+    """`갭해석설정.json` 「업종줄」. 판단값(나라별 지역)은 설정에만 둔다."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "갭해석설정.json")
+    return json.load(io.open(p, encoding="utf-8"))["업종줄"]
+
+
 def 대조값(거래소티커들, βU=None, 기준일=None, 줄이름=None, 지역=None, 동종=None, 회사명=None):
-    """대상회사 매핑 줄의 산업 βU(현금보정) — GLOBAL · 지역 · US 셋과, βU(핵심 중앙값)가 둘(GLOBAL · 지역) 다에서 ±30% 밖인지.
+    """대상회사 매핑 줄의 산업 βU(현금보정) — GLOBAL · 지역 · US 셋과, βU(핵심 평균)가 둘(GLOBAL · 지역) 다에서 ±30% 밖인지.
 
     → dict(줄, 지역, 산업[{지역, βU현금보정, …}], 비교, ★, 문장). 줄이름 · 지역을 주면 매핑 대신 그것을 쓴다(사람이 정한 줄).
+    줄 · 지역 규칙은 하나다(`갭해석설정.json` 「업종줄」). 줄 = 매핑표가 대상 회사에 배정한 줄, 지역 = 대상 회사의 나라. 대상만 보고 정하므로 핵심 동종
+    명단이 달라도 같은 회사면 같은 줄이 나온다. 고른 줄과 까닭은 `줄규칙` 에 남는다.
     `동종`(핵심 동종의 거래소 티커 목록)을 주면 동종 다수가 속한 매핑 줄이 대상 줄과 다를 때 그 줄로도 견준 `대안줄` 과 `분류경보` 를 단다
-    (다모다란이 대상을 사업과 다른 줄에 두어 거짓 ★ 가 섰다. ★ 는 그대로 두고 사람이 줄을 정한다 — `--산업줄`).
-    공시 업종코드 기준: 동종 다수의 줄이 대상 공시 업종코드(매핑 행의 SIC)의 다수 줄(`SIC줄`)과 같으면 그 줄을 대상 줄로 쓴다.
-    다모다란 회사 배정 줄은 `배정줄` 에 남는다. 둘 가운데 하나만 다르면 종전처럼 배정 줄을 두고 사람이 정한다
-    (같은 SIC 의 다수 줄만으로 바꾸면 게임 · 장비 회사처럼 배정이 맞는 회사가 엉뚱한 줄로 간다)."""
+    (다모다란이 대상을 사업과 다른 줄에 둘 수 있다. 줄은 바꾸지 않고 사람이 정한다 · `--산업줄`)."""
     if 동종 and βU is not None:
         out = 대조값(거래소티커들, βU, 기준일, 줄이름, 지역)
         if not out.get("줄"):
@@ -432,14 +437,6 @@ def 대조값(거래소티커들, βU=None, 기준일=None, 줄이름=None, 지�
             out["매핑근거"] = 근거
         if 대안 and 대안.strip().lower() != out["줄"].strip().lower() and 수 >= 2 and 수 * 2 >= n:
             동종근거 = "핵심 동종 %d곳 가운데 %d곳의 매핑 줄(%s)" % (n, 수, " · ".join("%s %d" % kv for kv in sorted(분포.items(), key=lambda x: -x[1])))
-            if 근거 and 근거.get("SIC줄") and 근거["SIC줄"].strip().lower() == 대안.strip().lower():
-                새 = 대조값(None, βU, 기준일, 대안, out.get("지역"))
-                새.update({"매핑": out.get("매핑"), "매핑근거": 근거, "배정줄": {"줄": out["줄"], "비교": out.get("비교"), "★": out.get("★")},
-                          "매핑경로": "공시 업종코드(SIC %s) 다수 줄과 핵심 동종 다수 줄이 같다" % 근거["대상SIC"]})
-                새["분류경보"] = ("대상 매핑 줄을 다모다란 회사 배정 줄 「%s」 대신 「%s」 로 둔다. 대상 SIC %s 회사 %d곳 가운데 %d곳과 %s 이 그 줄이다. "
-                              "배정 줄로 되돌리려면 `--산업줄 \"%s\"`" % (out["줄"], 대안, 근거["대상SIC"], 근거["SIC회사수"], 근거["SIC줄수"], 동종근거, out["줄"]))
-                새["문장"] = "%s — ※ %s" % (새.get("문장") or "", 새["분류경보"])
-                return 새
             alt = 대조값(None, βU, 기준일, 대안, out.get("지역"))
             out["대안줄"] = {"줄": 대안, "근거": 동종근거,
                           "비교": alt.get("비교"), "★": alt.get("★"), "문장": alt.get("문장")}
@@ -450,6 +447,9 @@ def 대조값(거래소티커들, βU=None, 기준일=None, 줄이름=None, 지�
         return out
     매핑행 = None
     사명으로 = False
+    사람줄 = bool(줄이름)
+    if 사람줄 and not 지역 and 거래소티커들:                  # 줄은 사람이 정해도 지역은 대상 회사의 나라가 정한다(종전에는 GLOBAL 로 바뀌었다)
+        _, 지역, 매핑행 = 대상줄(거래소티커들)
     if not 줄이름:
         줄이름, 지역, 매핑행 = 대상줄(거래소티커들) if 거래소티커들 else (None, None, "티커 없음")
         if not 줄이름 and 회사명:                        # ADR 티커 → 본국 상장 줄(사명 대조) — 빈칸 대신
@@ -458,7 +458,9 @@ def 대조값(거래소티커들, βU=None, 기준일=None, 줄이름=None, 지�
                 매핑행, 사명으로 = 행2, True
         if not 줄이름:
             return {"줄": None, "지역": None, "산업": [], "★": False, "문장": "산업 βU 대조 불가 — %s" % 매핑행}
-    지역 = (지역 or "GLOBAL").upper()
+    나라 = str(매핑행.get("Country") or "").strip() if isinstance(매핑행, dict) else ""
+    나라지역 = _업종줄설정()["나라지역"].get(나라)
+    지역 = (나라지역 or 지역 or "GLOBAL").upper()
     산업 = []
     for 곳 in dict.fromkeys(["GLOBAL", 지역, "US"]):
         try:
@@ -472,6 +474,11 @@ def 대조값(거래소티커들, βU=None, 기준일=None, 줄이름=None, 지�
     out = {"줄": 줄이름, "지역": 지역, "매핑": ({k: 매핑행.get(k) for k in ("Company Name", "Exchange:Ticker", "Industry Group",
                                                                     "Country", "Broad Group", "SIC Code")} if isinstance(매핑행, dict) else None),
            "산업": 산업, "대조폭": 대조폭, "★": False, "비교": [], "목적": 대용목적, "대용표지": 대용표지}
+    if 거래소티커들 or 사명으로:
+        out["줄규칙"] = {"줄": 줄이름, "지역": 지역,
+                       "줄까닭": "사람이 정한 줄(--산업줄)" if 사람줄 else "다모다란 매핑표가 이 회사에 배정한 줄",
+                       "지역까닭": ("대상 회사의 나라 %s(설정 「업종줄.나라지역」)" % 나라) if 나라지역 else
+                                 ("매핑표 Broad Group 「%s」" % 매핑행.get("Broad Group") if isinstance(매핑행, dict) else "매핑을 못 찾아 GLOBAL")}
     if 사명으로:
         out["매핑경로"] = "티커가 매핑표에 없어 사명으로 찾은 줄(%s — ADR · 다른 시장 상장)" % (매핑행 or {}).get("Exchange:Ticker")
     if βU is None:
@@ -483,7 +490,7 @@ def 대조값(거래소티커들, βU=None, 기준일=None, 줄이름=None, 지�
         out["비교"].append({"지역": x["지역"], "산업βU": x["βU현금보정"], "비": βU / x["βU현금보정"]})
     밖 = [c for c in out["비교"] if abs(c["비"] - 1) > 대조폭]
     out["★"] = bool(기준들) and len(밖) == len(out["비교"])
-    out["문장"] = ("핵심 중앙값 βU %.3f 대 다모다란 「%s」 현금보정 βU %s%s" % (
+    out["문장"] = ("핵심 평균 βU %.3f 대 다모다란 「%s」 현금보정 βU %s%s" % (
         βU, 줄이름, " · ".join("%s %.3f(%.0f%%)" % (c["지역"], c["산업βU"], c["비"] * 100) for c in out["비교"]) or "없음",
         " — ★ 둘 다 ±%d%% 밖(표본이 업종 위험을 못 담는지 본다 — 해외 동종 경로 · 산업 βU 대안 사양)" % (대조폭 * 100)
         if out["★"] else ""))
@@ -566,16 +573,21 @@ def sec명부받기(자리):
         return 자리
     연락 = os.environ.get("SEC_CONTACT_EMAIL")
     if not 연락:
+        import 헤드리스                                           # noqa: PLC0415 — 1.7 A0. 헤드리스 측정이면 멈춘다(해외 후보 사명 대조가 조용히 0건이 되는 길)
+        헤드리스.인증키멈춤("SEC_CONTACT_EMAIL", "SEC 회사 명부를 받지 못해 해외 동종 후보의 사명 대조가 빠진다(산업베타.sec명부받기)")
         return None
+    import 헤드리스                                               # noqa: PLC0415 — 1.7 A0. 받기 실패도 헤드리스면 멈춘다(해외 후보 사명 대조가 조용히 0건)
     try:
         import requests                                         # noqa: PLC0415
         r = requests.get(sec명부주소, headers={"User-Agent": "DCF-research %s" % 연락}, timeout=60)
         if r.status_code != 200:
+            헤드리스.받기멈춤("SEC 회사 명부(산업베타.sec명부받기)", "응답 %s" % r.status_code)
             return None
         os.makedirs(os.path.dirname(자리), exist_ok=True)
         io.open(자리, "w", encoding="utf-8").write(r.text)
         return 자리
-    except Exception:                                           # noqa: BLE001
+    except Exception as e:                                      # noqa: BLE001
+        헤드리스.받기멈춤("SEC 회사 명부(산업베타.sec명부받기)", "%s" % type(e).__name__)
         return None
 
 
@@ -677,9 +689,12 @@ def main():
     ap.add_argument("--산업", nargs="*", default=[])
     ap.add_argument("--회사", default=None, help="매핑표에서 그 회사의 산업 줄을 찾는다")
     ap.add_argument("--대상", default=None, help="대상회사 거래소 티커(KOSE:A123456 · NasdaqGS:ABC) 또는 국내 종목코드 6자리")
-    ap.add_argument("--βU", type=float, default=None, help="--대상 과 함께 — 유사기업 핵심 중앙값 βU 를 산업 βU 와 대조(±30%%)")
+    ap.add_argument("--βU", type=float, default=None, help="--대상 과 함께 — 유사기업 핵심 평균 βU 를 산업 βU 와 대조(±30%%)")
     ap.add_argument("--해외후보", action="store_true", help="--대상 의 매핑 줄에서 미국 상장 회사를 낸다(경로 ⑤)")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", default=None, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD — 판 갱신일과의 차를 적는다")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", default=None, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD — 판 갱신일과의 차를 적는다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--목록", action="store_true")
     a = ap.parse_args()
     if a.대상:

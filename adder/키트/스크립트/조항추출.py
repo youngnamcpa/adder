@@ -361,9 +361,6 @@ def main(argv=None):
             if x["판정"] != "일치":
                 print("  %s %s[%d] %s — %s" % (x["판정"], x["블록"], x["순번"], x["이름"], (x["원문인용"] or "")[:50]))
         print("→ %s" % os.path.join(raw, "조항대조.json"))
-        if 틀림:
-            import 발동장부 as _발                                  # noqa: PLC0415  다시 돌리기 셈(상한 다시돌기상한)
-            print("  " + _발.갈래고리(raw, "조항대조", "D", "불일치 %d건" % 틀림))
         return 발견 if 틀림 else 통과
 
     후보 = 뽑기(파일들, 설정)

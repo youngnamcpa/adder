@@ -1182,9 +1182,12 @@ def _시장짐작(raw):
 def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="신고서 · 투자설명서 재무 → 「신고서재무/1」")
     ap.add_argument("--raw", default=os.path.join(os.path.dirname(여기), "_raw"), help="받아 둔 원천 폴더(기본: 키트의 _raw)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--재무기준일", dest="기준일", default=None,
-                    help="재무기준일 F YYYY-MM-DD — 이 날 뒤 기간 열은 뺀다(평가기준일 전에 제출된 마지막 분기말 · 옛 이름 --기준일 은 지금 뜻 그대로)")
-    ap.add_argument("--평가기준일", default=None, help="평가기준일 T YYYY-MM-DD — 산출 머리에만 적는다(읽는 값은 바꾸지 않는다)")
+                    help="재무기준일 F YYYY-MM-DD — 이 날 뒤 기간 열은 뺀다(평가기준일 전에 제출된 마지막 분기말 · 옛 이름 --기준일 은 지금 뜻 그대로)", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--평가기준일", default=None, help="평가기준일 T YYYY-MM-DD — 산출 머리에만 적는다(읽는 값은 바꾸지 않는다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
     ap.add_argument("--시장", choices=("US", "KR"), default=None, help="없으면 _raw 의 파일로 짐작")
     ap.add_argument("--원문", default=None, help="읽을 신고서 글 · htm 파일(없으면 sec_공시고르기.json 의 「신고서」)")

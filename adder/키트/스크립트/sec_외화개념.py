@@ -21,6 +21,9 @@ TM·HMC·STLA·RACE·XPEV 가 「자료 없음」으로 위장됐다. 이 스크
 from __future__ import annotations
 import argparse, io, json, os, sys, time, datetime as dt
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from 기준일인자 import 기준일글 as _기준일글          # noqa: E402  기준일 공통 파서
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEER = os.environ.get("DCF_PEER_CACHE") or os.path.join(ROOT, "_raw", "peers")   # 사슬 `--캐시` 가 환경변수로 닿는다(종전에는 하위 도구가 키트 _raw/peers 에 썼다)
@@ -82,7 +85,8 @@ def get(url):
 
 
 def 고르기(j, 기준일, 시점형):
-    """통화 무관. 평가기준일 이전 가장 최근 값 — (통화, 값, end, 태그)."""
+    """통화 무관. 평가기준일 이전 가장 최근 값 — (통화, 값, end, 태그). 기준일은 YYYY-MM-DD · YYYYMMDD 어느 꼴이든 받는다."""
+    기준일 = _기준일글(기준일)                                # end · filed(YYYY-MM-DD)와 글로 맞대므로 꼴을 먼저 맞춘다
     best = None
     for u, arr in j.get("units", {}).items():
         if len(u) != 3:          # USD/JPY/EUR/CNY 같은 통화 단위만
@@ -110,10 +114,13 @@ def 고르기(j, 기준일, 시점형):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--tickers", required=True)
-    ap.add_argument("--기준일", default="2026-06-30")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="평가기준일 YYYY-MM-DD(필수 — 기본값을 두지 않는다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--네트워크만", action="store_true", help="공용 캐시 companyfacts 를 쓰지 않는다(종전 동작)")
     a = ap.parse_args()
-    시점모드[0] = a.기준일 < dt.date.today().isoformat()
+    시점모드[0] = _기준일글(a.기준일) < dt.date.today().isoformat()
     if not a.네트워크만:
         try:
             import cf로컬

@@ -51,8 +51,6 @@ def 쓰기(p, j):
         for 사슬, 말 in 위:
             print("  위반 %s — %s" % (사슬, 말))
         print("**형식 위반 — 쓰지 않았습니다.** 항목을 고쳐 다시 넣으십시오(규약: .claude/갈래/D_외부제약.md 「산출물」)")
-        import 발동장부 as _발                                  # noqa: PLC0415  다시 돌리기 셈(상한 다시돌기상한)
-        print("  " + _발.갈래고리(_발.raw찾기(p), "외부제약작성", "D", "위반 %d건: %s" % (len(위), " · ".join(사슬 for 사슬, _ in 위[:6]))))
         return 1
     os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
@@ -67,8 +65,11 @@ def main(argv=None):
     ap.add_argument("-o", "--출력", default=os.path.join(os.path.dirname(여기), "_raw", "외부제약.json"))
     ap.add_argument("--새로", action="store_true", help="빈 틀로 시작한다(있으면 덮는다)")
     ap.add_argument("--회사", default="")
-    ap.add_argument("--평가기준일", default="", help="평가기준일 T(정보 경계)")
-    ap.add_argument("--재무기준일", default="", help="재무기준일 F(날짜 둘 — 평가기준일과 다를 때만 적힌다 · 스트림병합이 회차 F 로 읽는다)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--평가기준일", default="", help="평가기준일 T(정보 경계)", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--재무기준일", default="", help="재무기준일 F(날짜 둘 — 평가기준일과 다를 때만 적힌다 · 스트림병합이 회차 F 로 읽는다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default="", help="두 날짜를 가정 파일에서 읽는다(`기준일.py` — 메타.평가기준일 · 메타.재무기준일)")
     for b in 블록:
         ap.add_argument("--" + b, action="append", default=[], metavar="JSON", help="%s 블록에 항목 하나(JSON 객체)" % b)

@@ -31,8 +31,11 @@ if 여기 not in sys.path:
     sys.path.insert(0, 여기)
 
 import dcf엔진  # noqa: E402
+import 본선넘김  # noqa: E402
 import 온톨로지_하네스  # noqa: E402
 import 자체검사  # noqa: E402
+from 엔진.읽개 import 분류부채, 분류부채줄, 계정분류  # noqa: E402
+import 미사용  # noqa: E402
 import 합성등급  # noqa: E402
 from 기간축 import 기간축  # noqa: E402
 
@@ -99,14 +102,15 @@ def _첫값(spec):
     return float(spec) if isinstance(spec, (int, float)) and not isinstance(spec, bool) else None
 
 
-def _원가풀다시나눔(cost_lines, custom_cost_cfg, drv, rev, periods, ref_periods, maps) -> list[str]:
+def _원가풀다시나눔(cost_lines, custom_cost_cfg, drv, rev, periods, ref_periods, maps, 물량율=None) -> list[str]:
     """실적 열 성격별 나눔(13번 571~577)을 설계도가 적은 원가 줄 비율에 맞춰 다시 나눈다. maps 를 그 자리에서 고친다.
 
     나눔은 원가 풀(매출원가 · 판관비에서 인건비 · 상각을 뺀 것)을 기본 몫으로 가른 값이다. 설계도가 매출액비율 줄 k 의 비율을 적고 그 값이
     나눔으로 잰 풀링 비율과 다르면, 열마다 줄 k 를 (적은 비율 − 풀링 비율) × 매출만큼 옮기고 같은 풀의 나머지 줄(잔여 줄 4 · 7 포함)이
     지금 몫대로 그만큼 덜어낸다. 풀 합계는 그대로라 실적 열 영업이익은 바뀌지 않고, 예측 첫 열의 줄 비율이 실적과 이어진다.
     한 줄만 바꾸고 잔여 줄을 다시 셈하지 않으면 같은 풀을 두 번 세어 예측 영업이익이 크게 꺾인다(원재료비율 칸 하나로 예측 첫 해 적자).
-    덜어낼 몫이 나머지 줄보다 크면 그 비율은 원가 풀에 들어가지 않는 값이라 멈춘다. 돌려줌: 다시 나눈 줄의 글 목록(없으면 빈 목록)."""
+    덜어낼 몫이 나머지 줄보다 크면 그 비율은 원가 풀에 들어가지 않는 값이라 멈춘다. 돌려줌: 다시 나눈 줄의 글 목록(없으면 빈 목록).
+    물량율 = {줄 번호: 기준 해 단가 매출로 나눈 실적 비율}(1.5.0 · `기준단가매출`). 그 줄의 설계도 비율은 이 비율과 견주고, 다르면 그 배만큼 실적 금액을 옮긴다."""
     산식 = {cl["번호"]: cl.get("산식") for cl in cost_lines}
     글 = []
     for 풀 in COST_POOL:
@@ -119,7 +123,7 @@ def _원가풀다시나눔(cost_lines, custom_cost_cfg, drv, rev, periods, ref_p
             v = _첫값(spec)
             if v is None:
                 continue
-            r0 = 온톨로지_하네스.pooled_cost_ratio(maps[k], rev, ref_periods)
+            r0 = (물량율 or {}).get(k) or 온톨로지_하네스.pooled_cost_ratio(maps[k], rev, ref_periods)
             if abs(v - r0) > 5e-5:
                 정한[k] = (v, r0)
         if not 정한:
@@ -127,7 +131,7 @@ def _원가풀다시나눔(cost_lines, custom_cost_cfg, drv, rev, periods, ref_p
         나머지 = [j for j in 풀 if j not in 정한]
         for p in periods:
             r = max(0.0, _f(rev.get(p)))
-            옮김 = {k: (v - r0) * r for k, (v, r0) in 정한.items()}
+            옮김 = {k: (maps[k][p] * (v / r0 - 1)) if (물량율 or {}).get(k) else (v - r0) * r for k, (v, r0) in 정한.items()}
             합 = sum(옮김.values())
             남 = sum(max(0.0, maps[j][p]) for j in 나머지)
             if 합 > 남 + 1e-6:
@@ -143,6 +147,214 @@ def _원가풀다시나눔(cost_lines, custom_cost_cfg, drv, rev, periods, ref_p
         for k, (v, r0) in 정한.items():
             글.append(f"원가 줄 {k} 설계도 비율 {v*100:.2f}%(나눔의 풀링 {r0*100:.2f}%)에 맞춰 같은 풀 줄 {'·'.join(str(j) for j in 나머지)} 이 몫대로 덜어냈다")
     return 글
+
+
+def 기준단가매출(src: dict, segs: list, 단가: dict, periods: list[str], 기준해: str, 누계: str | None) -> tuple[dict, dict]:
+    """판매량 연동 원가율의 분모(1.5.0). 엔진은 이 비율을 기준 해 단가로 묶은 매출(4번 92)에 곱하므로 실적 비율도 같은 매출로 나눠야 한다.
+    단가 = {구분 번호: 기준 시나리오 단가 변동률 {열: 값}(움직이지 않으면 빈 사전)}. 구분마다 단가가 안 움직이면 매출 그대로, 기준 해도 그대로,
+    누계 열(9M26A 따위)은 그 해 단가 변동률(첫 예측 칸 = 회계연도 한 해의 율)로 나눈다(4번 92 잔여 칸의 거울). 수준 경로는 공시 판매량이 있을 때만 센다.
+    그 밖의 해는 판매량이 없어 셈할 수 없다. 돌려줌: ({열: 매출}, {뺀 열: 까닭})."""
+    낸, 뺌 = {}, {}
+    for p in periods:
+        합 = 0.0
+        for s in segs:
+            n = s["번호"]
+            매 = _f((src.get("91" if n == 6 else str(85 + n)) or {}).get(p))
+            움 = 단가.get(n) or {}
+            if s.get("경로") == "수준" and s.get("판매량공시") == "예" and s.get("판매량산정") != "저량" and s.get("판매량꼴") != "저량":
+                밑매, 밑량 = _f((src.get(str(580 + n)) or {}).get("기준기간")), _f((src.get(str(586 + n)) or {}).get("기준기간"))
+                매 = 밑매 * _f((src.get(str(550 + n)) or {}).get(p)) / 밑량 if 밑량 > 0 else None
+            elif not 움 or (p == 기준해 and (s.get("경로") == "증가율" or 누계 is None)):
+                pass
+            elif p == 누계 and s.get("경로") == "증가율" and s.get("단가경로") in (None, "직접"):
+                매 = 매 / (1 + next(iter(움.values())))
+            else:
+                매 = None
+            if 매 is None:
+                뺌[p] = f"{s.get('이름')} 판매량을 알 수 없음"
+                break
+            합 += 매
+        else:
+            if 합 > 0:
+                낸[p] = round(합, 4)
+            else:
+                뺌[p] = "매출이 0 이하"
+    return 낸, 뺌
+
+
+def _기간말(c: str) -> str:
+    """기간 ID 를 근거 글에 쓰는 말로. FY2025A 는 2025년, 9M26A 는 2026년 9개월, 1H26A 는 2026년 6개월."""
+    m = re.fullmatch(r"FY(\d{4})[AE]", c)
+    if m:
+        return f"{m.group(1)}년"
+    m = re.fullmatch(r"(\d+)([MHQ])(\d{2})[AE]", c)
+    return f"20{m.group(3)}년 {int(m.group(1)) * {'M': 1, 'H': 6, 'Q': 3}[m.group(2)]}개월" if m else c
+
+
+def 인건비율이력읽기(조사폴더: str | None, src: dict, fy: list[str]) -> dict | None:
+    """회사 연간 인건비율(종업원급여 ÷ 매출) {"원천", "해": {해: 율}}(1.5.0). 인원으로 목표 이익률을 맞출 때 넘지 않을 범위다. 회계연도 실적만 쓴다
+    (누계 열은 계절 탓에 높거나 낮게 나와 뺀다). 원천은 A3 `동인원천.json` 의 긴 이력이고, 없는 해는 원천 531 ÷ 62 로 채운다.
+    마지막 회계연도 율이 원천과 설정 「이력차허용」 넘게 다르면(단위 · 범위가 다름) 긴 이력을 쓰지 않는다. 한 해도 없으면 None."""
+    본 = {}
+    for c in fy:
+        급, 매 = _f((src.get("531") or {}).get(c)), _f((src.get("62") or {}).get(c))
+        if 급 > 0 and 매 > 0:
+            본[c] = 급 / 매
+    긴 = {}
+    p = os.path.join(조사폴더, "동인원천.json") if 조사폴더 else None
+    if p and os.path.exists(p):
+        try:
+            d = json.load(io.open(p, encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        if isinstance(d, dict):
+            성 = (((d.get("성격별비용") or {}).get("항목") or {}).get("종업원급여")) or {}
+            인 = ((d.get("인건비") or {}).get("종업원급여")) or {}
+            for c, x in (d.get("재무시계열") or {}).items():
+                급 = next((v for v in (성.get(c) if isinstance(성, dict) else None, 인.get(c) if isinstance(인, dict) else None)
+                          if isinstance(v, (int, float)) and v > 0), None)
+                매 = _f((x or {}).get("매출")) if isinstance(x, dict) else 0.0
+                if re.fullmatch(r"FY\d{4}A", c) and 급 and 매 > 0:
+                    긴[c] = 급 / 매
+    끝 = fy[-1] if fy else None
+    if 긴 and (끝 not in 긴 or 끝 not in 본 or abs(긴[끝] / 본[끝] - 1) > float(_기본("목표이익률맞춤")["인원길"]["이력차허용"])):
+        긴 = {}
+    해 = {**본, **긴}
+    if not 해:
+        return None
+    return {"원천": ("동인원천.json 종업원급여 ÷ 매출" if 긴 else "원천 531 ÷ 62(종업원급여 ÷ 매출)"), "해": {c: round(v, 9) for c, v in sorted(해.items())}}
+
+
+def _인건비율(R: dict, c: str) -> float:
+    return _f((R["7.Payroll"].get("14") or {}).get(c)) / max(1e-9, _f((R["2.DCF"].get("11") or {}).get(c)))
+
+
+def 인원맞춤(g: dict, 목표: dict, 순서="묶음") -> tuple[dict, dict]:
+    """인원 길(1.5.0). 판가로 맞추지 않는 회사의 목표 영업이익률 맞춤. 변동 원가율은 실적 비율 그대로 두고, 인원 증가율(501)의 연간 예측 칸을 시나리오마다
+    같은 폭으로 옮겨 영구 영업이익률을 목표에 맞춘다. 영구기간 인건비율(인건비 ÷ 매출)을 회사 연간 실적의 최저 · 최고 너머로 밀지 않는다(처음부터 밖이면
+    더 멀어지게 하지 않는다). 거기서 멈춘 차이는 맞추지 않고 결과 이익률로 남긴다. 인원으로 맞출 수 없는 회사(인건비를 따로 세우지 않음 · 인원이 판매량을 따름 ·
+    실적 인건비율이 모자람)는 아무것도 옮기지 않는다. 멈추지 않는다.
+    순서 = 묶음이면 비관 목표는 기준 목표 이하, 낙관은 이상으로 둔다(판가 길과 같다).
+    까닭과 막힘은 레터 「평가의 한계」 가 그대로 싣는 문장이다(`레터1부.목표결과줄`).
+    돌려줌: (목표이익률맞춤 꼴 결과, 기록 {씀 · 까닭 · 범위 · 시나리오별 가감 · 인건비율 전후 · 막힘 · 전값 · 후값})."""
+    시들 = ("비관", "기준", "낙관")
+    길 = (_기본("목표이익률맞춤") or {}).get("인원길") or {}
+    인 = (g.get("구조") or {}).get("인건비") or {}
+    줄 = (g.get("가정") or {}).get("501")
+    이력 = ((g.get("관측") or {}).get("인건비율이력") or {}).get("해") or {}
+    ax = 기간축(g)
+    연 = [ax.ID[i] for i in ax.연간예측]
+    기 = {"씀": False}
+    if 인.get("산정방식") != "인원":
+        기["까닭"] = "인건비를 인원으로 세우지 않아 인원으로 맞추지 않았습니다"
+    elif 인.get("인원경로") != "증가율":
+        기["까닭"] = "인원이 이미 판매량을 따라 움직여 따로 옮기지 않았습니다"
+    elif not isinstance(줄, dict) or any(not isinstance((줄.get(s) or {}).get(c), (int, float)) for s in 시들 for c in 연) or not 연:
+        기["까닭"] = "인원 증가율이 시나리오마다 적혀 있지 않아 옮기지 않았습니다"
+    elif len(이력) < int(길["인건비율최소해"]):
+        기["까닭"] = "회사의 연간 인건비율 자료가 적어 인원을 옮길 범위를 세울 수 없었습니다"
+    전 = {s: _영구이익률(g, s) for s in 시들}
+    t들, 낸 = {}, {}
+    for s in 시들:
+        t = float(목표[s])
+        순 = 순서.get(s, "묶음") if isinstance(순서, dict) else 순서
+        if 순 == "묶음" and s != "기준":
+            t = min(t, float(목표["기준"])) if s == "비관" else max(t, float(목표["기준"]))
+        t들[s] = t
+        낸[s] = {"목표": float(목표[s]), "조정전": round(전[s], 6), "조정후": round(전[s], 6)}
+        if abs(t - float(목표[s])) > 1e-12:
+            낸[s]["결과순서"] = {"목표": round(t, 6), "글": _clean_text(
+                f"{s} 목표 영업이익률 {float(목표[s])*100:.2f}% 가 기준 목표 {float(목표['기준'])*100:.2f}% 보다 "
+                f"{'높아' if s == '비관' else '낮아'} 결과 이익률 순서를 지키려 기준 목표에 맞췄다")}
+    if 기.get("까닭"):
+        return 낸, 기
+    하, 상 = min(이력.values()), max(이력.values())
+    lo0, hi0 = (float(x) for x in 길["증가율찾기"])
+    허 = 자체검사.목표허용()
+    지킨 = 본선넘김.지킨열(g)
+    영 = dcf엔진.계산(g, "기준")["기간"]["자리"].get("영구")
+    전값 = copy.deepcopy(줄)
+    기.update(범위=[round(하, 6), round(상, 6)], 시={})
+    for s in 시들:
+        열 = [c for c in 연 if c not in 지킨.get(("501", s), ())]          # 회사 전망을 넣은 칸은 옮기지 않는다
+        밑 = {c: float(전값[s][c]) for c in 열}
+
+        def 재기(q):
+            for c in 열:
+                줄[s][c] = round(밑[c] + q, 9)
+            R = dcf엔진.계산(g, s)
+            return _f(R["요약"].get("영구기간영업이익률")), _인건비율(R, 영)
+        m0, p0 = 재기(0.0)
+        칸 = {"가감": 0.0, "인건비율전": round(p0, 6), "인건비율후": round(p0, 6)}
+        기["시"][s] = 칸
+        if abs(m0 - t들[s]) <= 1e-7:
+            continue
+        if not 열:
+            칸["막힘"] = "인원 증가율이 모두 회사 전망을 넣은 칸이라 옮기지 않았습니다"
+            continue
+        늘림 = m0 > t들[s]                                    # 이익률이 목표보다 높으면 인원을 늘린다(인건비율이 오른다)
+        끝 = hi0 if 늘림 else max(lo0, -(1 + min(밑.values())) + 1e-6)
+        벽 = max(상, p0) if 늘림 else min(하, p0)
+
+        def 지났나(q):
+            m, p = 재기(q)
+            return (m <= t들[s] or p >= 벽) if 늘림 else (m >= t들[s] or p <= 벽)
+        a, b = 0.0, 끝
+        if not 지났나(끝):
+            재기(0.0)
+            칸["막힘"] = "인원 증가율을 찾기 구간 끝까지 옮겨도 닿지 않습니다"
+            continue
+        for _ in range(60):                                   # 목표와 범위 끝 가운데 먼저 닿는 자리(이분법)
+            q = 0.5 * (a + b)
+            a, b = (a, q) if 지났나(q) else (q, b)
+        q = round(b, 9)
+        m, p = 재기(q)
+        칸.update({"가감": q, "인건비율후": round(p, 6)})
+        if abs(m - t들[s]) > 허:
+            칸["막힘"] = f"인건비가 매출에서 차지하는 비율이 회사 연간 실적 {'최고' if 늘림 else '최저'}에 닿아 인원을 더 옮기지 않았습니다"
+        낸[s]["조정후"] = round(m, 6)
+    기["씀"] = any(abs(x["가감"]) > 0 for x in 기["시"].values())
+    기["전값"], 기["후값"] = 전값, copy.deepcopy(줄)
+    if not 기["씀"]:
+        기["까닭"] = " · ".join(dict.fromkeys(x["막힘"] for x in 기["시"].values() if x.get("막힘"))) or "옮기지 않아도 목표와 같습니다"
+    return 낸, 기
+
+
+def _같은막힘(인: dict) -> dict:
+    """인원 길 기록에서 목표에 닿지 못한 까닭 {까닭: [시나리오]}."""
+    낸 = {}
+    for s, x in (인.get("시") or {}).items():
+        if x.get("막힘"):
+            낸.setdefault(x["막힘"], []).append(s)
+    return 낸
+
+
+def 인원글(m: dict) -> str:
+    """인원 길의 근거 글(501 근거 칸). 목표와 결과를 함께 적는다. m = `관측.목표영업이익률`(인원 · 목표 · 조정후)."""
+    인 = m.get("인원") or {}
+    시들 = ("비관", "기준", "낙관")
+    if not 인.get("씀"):
+        return ""
+    목결 = " · ".join(f"{s} 목표 {float(m['목표'][s])*100:.1f}%, 결과 {float(m['조정후'][s])*100:.1f}%" for s in 시들)
+    폭 = " · ".join(f"{s} {인['시'][s]['가감']*100:+.2f}%p" for s in 시들)
+    return (f"장기 목표 영업이익률: {목결}. 재료비처럼 물량이나 매출을 따라가는 원가의 비율은 지난 실적대로 두고, 인원 증가율을 해마다 같은 폭({폭})으로 옮겨 맞췄습니다. "
+            f"인건비가 매출에서 차지하는 비율은 회사 연간 실적 범위({인['범위'][0]*100:.1f}~{인['범위'][1]*100:.1f}%) 너머로 밀지 않았습니다. "
+            + "".join(f"{'·'.join(시)} 시나리오는 {까}. " for 까, 시 in _같은막힘(인).items())
+            + ("남은 차이는 맞추지 않고 결과 이익률로 셈했습니다. " if _같은막힘(인) else "")
+            + "이 인원 증가율은 연결 인건비를 매출에 맞추려고 쓴 셈값이고 회사의 채용 계획이 아닙니다.")
+
+
+인원글머리 = " 장기 목표 영업이익률: "
+
+
+def 인원근거(g: dict, 근: dict, m: dict) -> None:
+    """501 근거 칸 끝의 인원 길 글을 지금 맞춤으로 갈아 끼운다(다시맞춤이 되풀이해도 한 벌만 남는다). 방향 선언도 지금 값으로."""
+    칸 = 근.get("501")
+    if isinstance(칸, list) and len(칸) >= 4:
+        앞, 뒤 = f" {칸[3] or ''}".split(인원글머리)[0].strip(), 인원글(m)
+        칸[3] = (앞 + (". " if 뒤 and 앞 and not 앞.endswith(".") else " ") + 뒤).strip()
+    if isinstance((g.get("가정") or {}).get("501"), dict) and "501" in (g.get("방향선언") or {}):
+        g["방향선언"]["501"] = _infer_direction(g["가정"]["501"], "비관낮음")
 
 
 목표순서값 = ("묶음", "목표우선")   # 설계도 동인가정.목표영업이익률순서. 묶음(기본): 비용 줄 비관 ≥ 기준 ≥ 낙관 을 지킨다 · 목표우선: 목표에 닿게 둔다
@@ -196,14 +408,26 @@ def 맞춤줄바뀜(g: dict, 맞춤값: dict) -> dict:
     return 낸
 
 
+def 맞춤대표후보(g: dict, 근: dict | None = None) -> list[str]:
+    """목표 영업이익률 · 잔여 기간 · 영구 열 수렴이 대표로 움직일 원가율 줄. 외주 · 원재료 · 변동판관비 차례로 쓰는 줄만.
+    실적이 전 기간 0 인 줄(`자체검사.원가줄실적영`)은 회사가 쓰지 않는 비용이라 뺀다(실적에 없는 비용이 이익률을 정하지 않게)."""
+    A = g.get("가정") or {}
+    근 = g.get("근거") or {} if 근 is None else 근
+    영줄 = 자체검사.원가줄실적영(g)
+    return [ck for ck in ("84", "80", "116") if ck in A and ck not in 영줄 and (근.get(ck) or [""])[0] != "미사용"
+            and isinstance(A[ck].get("기준"), dict)]
+
+
 def 맞춤후보줄(g: dict, 대표, 근: dict | None = None) -> list[str]:
-    """목표 맞춤이 비례로 나눌 때 받을 줄: 대표 줄(들) + 쓰는 매출액비율 원가 줄(미사용 아님 · 세 시나리오 칸이 있음). 대표가 앞."""
+    """목표 맞춤이 비례로 나눌 때 받을 줄: 대표 줄(들) + 쓰는 매출액비율 원가 줄(미사용 아님 · 세 시나리오 칸이 있음 · 실적이 전 기간 0 인 줄 뺌). 대표가 앞."""
     구 = {x.get("번호"): x.get("산식") for x in ((g.get("구조") or {}).get("원가줄") or []) if isinstance(x, dict)}
     A = g.get("가정") or {}
     근 = g.get("근거") or {} if 근 is None else 근
     앞 = 줄목록(대표)
+    영줄 = 자체검사.원가줄실적영(g)
     return 앞 + [str(COST_RATIO_ROW[k]) for k in sorted(COST_RATIO_ROW)
                 if 구.get(k) == "매출액비율" and str(COST_RATIO_ROW[k]) not in 앞 and str(COST_RATIO_ROW[k]) in A
+                and str(COST_RATIO_ROW[k]) not in 영줄
                 and (근.get(str(COST_RATIO_ROW[k])) or [""])[0] != "미사용"
                 and all(isinstance(A[str(COST_RATIO_ROW[k])].get(s_), dict) for s_ in ("비관", "기준", "낙관"))]
 
@@ -260,13 +484,6 @@ def _음수글(x: dict) -> str:
     return f"{x['이름']} {x['시']} {x['열']} {x['값']*100:.2f}% 등 {x['칸수']}칸(원가율 0 밑)"
 
 
-def _맞춤줄음수(g: dict, ck) -> bool:
-    """맞춤 줄 어느 칸이든 0 밑인가(맞춤줄하한이 멈추는 자리)."""
-    A = g.get("가정") or {}
-    return any(isinstance(v, (int, float)) and not isinstance(v, bool) and v < 0
-               for r in 줄목록(ck) for s_ in ("비관", "기준", "낙관") for v in (((A.get(r) or {}).get(s_)) or {}).values())
-
-
 class 목표범위멈춤(ValueError):
     """목표 맞춤이 원가 줄을 실적 범위 밖으로 밀어야 목표에 닿는다(1.3.1 D2). 가정을 쓰지 않고 종료 2 로 멈춘다."""
 
@@ -294,13 +511,14 @@ def 판가축줄(g: dict) -> list[str]:
 
 def 판가구분판정(g: dict, 줄: list[str] | None = None) -> dict:
     """사이클 판가 줄 가르기(1.3.1 D8 (다)). 판가 축 후보 줄마다 설계도 판가 경로의 최대 |로그 변동|(세 시나리오 · 잔여 · 근거리 · 얹을 해,
-    영구 열 뺌, 맞춤 앞 값 = `관측.목표영업이익률.판가.전값` 이 있으면 그 값)을 재고, 가장 큰 줄 대비 비율이 「사이클구분비율」 이상인 줄만
+    영구 열 뺌, 맞춤 앞 값 = `관측.목표영업이익률.판가.전값` 이나 `관측.판가판정바탕` 이 있으면 그 값)을 재고, 가장 큰 줄 대비 비율이 「사이클구분비율」 이상인 줄만
     사이클 판가 줄이다. 줄이 하나면 그 줄이 사이클이다. 돌려줌: {줄: {크기, 비율, 문턱, 사이클}}. 줄 = None 이면 판가 축 후보를 이 함수가 고른다."""
     if 줄 is None:
         줄 = 판가축후보줄(g)
     문 = float(((_기본("목표이익률맞춤") or {}).get("판가길") or {})["사이클구분비율"])
     A = g.get("가정") or {}
-    전 = ((((g.get("관측") or {}).get("목표영업이익률") or {}).get("판가") or {}).get("전값")) or {}
+    관 = g.get("관측") or {}
+    전 = (((관.get("목표영업이익률") or {}).get("판가") or {}).get("전값")) or (관.get("판가판정바탕") or {}).get("원가전부") or {}
     크 = {}
     for r in 줄:
         vals = []
@@ -521,6 +739,26 @@ def 판가얹을열(g: dict, 줄: list[str]) -> dict:
     가까 = set(판가근거리열(g))
     뒤 = [c for c in (ax.ID[i] for i in ax.연간예측) if c not in 가까]
     return {r: list(뒤) for r in 줄}
+
+
+def 판가지킨해(g: dict, 줄: list[str], 얹을: dict) -> dict:
+    """회사 전망을 넣은 판가 칸 때문에 배율을 얹지 않을 연간 예측 해 {시나리오: {열}}(1.3.3). 앞에서부터 이어진 열만 받는다.
+    가운데 해만 묶고 그 앞 해가 비면 이익률 경로가 끊긴다. 그때는 값을 잘라 맞추지 않고 멈춘다(목표범위멈춤)."""
+    낸 = {}
+    for (r, s_), 열 in 본선넘김.지킨열(g).items():
+        if r in 줄:
+            낸.setdefault(s_, set()).update(c for c in 열 if c in 얹을.get(r, ()))
+    낸 = {s_: v for s_, v in 낸.items() if v}
+    for s_, v in 낸.items():
+        차례 = max((얹을[r] for r in 줄), key=len)
+        if set(차례[:len(v)]) != v:
+            raise 목표범위멈춤(지킨해멈춤글(s_, sorted(v), 차례))
+    return 낸
+
+
+def 지킨해멈춤글(s_: str, 지킨: list, 차례: list) -> str:
+    """회사 전망을 넣은 해를 지키면서 목표 영업이익률로 갈 수 없는 까닭(컴파일 · 판단 모형이 같은 글을 쓴다)."""
+    return (f"{s_} 회사 전망을 넣은 해({' · '.join(지킨)})가 앞 해에서 이어지지 않습니다. 그 앞 해({차례[0]}부터)도 처분 칸에 함께 적거나 이 해를 뺍니다. 값을 잘라 맞추지 않고 멈춥니다")
 
 
 def 판가길재료(g: dict) -> tuple[dict | None, str | None]:
@@ -753,6 +991,15 @@ def 판가맞춤(g: dict, 목표: dict, 순서="묶음", 앞: dict | None = None
     허 = 자체검사.목표허용()
     앞기 = 앞 if isinstance(앞, dict) and 앞.get("씀") and isinstance(앞.get("얹은해"), dict) else None
     얹을 = {r: [c for c in 앞기["얹은해"].get(r, [])] for r in 줄} if 앞기 else 판가얹을열(g, 줄)
+    # 1.3.3. 회사 전망을 넣은 판가 칸은 근거리 해처럼 그대로 둔다(그 시나리오만). 근거리 해에서 이어진 열만 받는다
+    지킴, 얹시 = 판가지킨해(g, 줄, 얹을), {}
+    for s_ in ("비관", "기준", "낙관"):
+        얹시[s_] = {r: [c for c in 얹을[r] if c not in 지킴.get(s_, ())] for r in 줄}
+    if 지킴:
+        기록["지킨해"] = {s_: sorted(v) for s_, v in 지킴.items()}
+        if any(not any(얹시[s_].values()) for s_ in 얹시):
+            기록["까닭"] = "회사 전망을 넣은 해가 끝까지라 판가 배율을 얹을 연간 예측 해가 없습니다"
+            return None, 기록
     if not any(얹을.values()):
         기록["까닭"] = "근거리 해 뒤에 판가 배율을 얹을 연간 예측 해가 없습니다"
         return None, 기록
@@ -772,7 +1019,7 @@ def 판가맞춤(g: dict, 목표: dict, 순서="묶음", 앞: dict | None = None
             t = min(t, float(목표["기준"])) if s_ == "비관" else max(t, float(목표["기준"]))
 
         def 율(m):
-            _판가배율얹기(g, 얹을, s_, m, 원본)
+            _판가배율얹기(g, 얹시[s_], s_, m, 원본)
             return _영구이익률(g, s_)
         전 = _영구이익률(g, s_)
         f_lo, f_hi = 율(lo_m) - t, 율(hi_m) - t
@@ -808,9 +1055,9 @@ def 판가맞춤(g: dict, 목표: dict, 순서="묶음", 앞: dict | None = None
                     + 판가범위밖글(밖, 하, 상, 이력글))
     기록["수준"] = {s_: {"전": ((앞기.get("수준") or {}).get(s_) or {}).get("전") if 앞기 else {c: round(v, 6) for c, v in 전수준[s_].items()},
                        "후": {c: round(v, 6) for c, v in 후수준[s_].items()}} for s_ in ("비관", "기준", "낙관")}
-    기록["전값"] = (앞기.get("전값") if 앞기 else None) or {r: {s_: {c: float(원본[r][s_][c]) for c in 얹을[r]} for s_ in ("비관", "기준", "낙관")}
+    기록["전값"] = (앞기.get("전값") if 앞기 else None) or {r: {s_: {c: float(원본[r][s_][c]) for c in 얹시[s_][r]} for s_ in ("비관", "기준", "낙관")}
                                                    for r in 얹을 if 얹을[r]}
-    기록["후값"] = {r: {s_: {c: float(g["가정"][r][s_][c]) for c in 얹을[r]} for s_ in ("비관", "기준", "낙관")} for r in 얹을 if 얹을[r]}
+    기록["후값"] = {r: {s_: {c: float(g["가정"][r][s_][c]) for c in 얹시[s_][r]} for s_ in ("비관", "기준", "낙관")} for r in 얹을 if 얹을[r]}
     가까 = [c for c in 판가근거리열(g) if any(c not in 얹을[r] for r in 줄)]       # 그대로 둔 근거리 해
     해글 = " · ".join(f"{r}번 {얹을[r][0]}~{얹을[r][-1]}" if len(얹을[r]) > 1 else f"{r}번 {얹을[r][0]}" for r in 줄 if 얹을[r])
     기록["글"] = _clean_text(
@@ -829,22 +1076,25 @@ def _기준칸(g: dict, 줄: list[str]) -> dict:
                 if isinstance(v, (int, float)) and not isinstance(v, bool)} for r in 줄}
 
 
-def _원가율길셈(g: dict, 목표, 대표, 순서, 역전까닭, 근, 무엇, 뺄줄, 원줄) -> dict:
-    """판가 길을 끈 셈: 사본 g 에서 원가율 길(한줄 · 비례 · 범위 밖 멈춤)로 같은 목표를 맞춘다. g 는 버리는 사본이다.
-    돌려줌: {멈춤 False · 원가값(원가 비율 줄 기준 칸) · 영구이익률} 또는 {멈춤 True · 까닭}."""
+def _원가율길셈(g: dict, 목표, 대표, 순서, 역전까닭, 근, 무엇, 뺄줄, 원줄, 방식=None) -> dict:
+    """판가 길을 끈 셈: 사본 g 에서 판가 길 다음 길(인원 길 · 옛 가정이면 원가율 길)로 같은 목표를 맞춘다. g 는 버리는 사본이다.
+    돌려줌: {멈춤 False · 원가값(원가 비율 줄 기준 칸) · 인원값(옮겼을 때만) · 영구이익률} 또는 {멈춤 True · 까닭}."""
+    인기 = {}
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            목표범위맞춤(g, 목표, 대표, 순서, 역전까닭, 근, 무엇, 뺄줄, 판가먼저=False)
+            목표범위맞춤(g, 목표, 대표, 순서, 역전까닭, 근, 무엇, 뺄줄, 판가먼저=False, 방식=방식, 인원기록=인기)
     except ValueError as e:
         글 = f"{e}".split(". 목표 영업이익률(")[0].split(" 가정 파일은 쓰지 않았습니다")[0]
         return {"멈춤": True, "까닭": _clean_text(글.split(": ", 1)[-1] if 글.startswith(무엇) else 글)}
-    return {"멈춤": False, "원가값": _기준칸(g, 원줄), "영구이익률": {s_: round(_영구이익률(g, s_), 6) for s_ in ("비관", "기준", "낙관")}}
+    return {"멈춤": False, "원가값": _기준칸(g, 원줄), **({"인원값": 인기["후값"]} if 인기.get("씀") else {}), "영구이익률": {s_: round(_영구이익률(g, s_), 6) for s_ in ("비관", "기준", "낙관")}}
 
 
 def 목표범위맞춤(g: dict, 목표: dict, 대표, 순서="묶음", 역전까닭: dict | None = None, 근: dict | None = None,
                무엇: str = "목표 영업이익률 맞춤", 뺄줄=(), 판가기록: dict | None = None,
-               판가먼저: bool = True, 판가앞: dict | None = None) -> tuple[dict, object, dict | None]:
+               판가먼저: bool = True, 판가앞: dict | None = None, 방식: str | None = None, 인원기록: dict | None = None) -> tuple[dict, object, dict | None]:
     """목표 영업이익률 맞춤의 한 규칙(컴파일 · 다시맞춤이 같이 쓴다 · 1.3.1 D2).
+    1.5.0. 방식 인원(기본): 판가 길을 먼저 하고, 안 되면 인원 길(`인원맞춤`)로 간다. 변동 원가율은 목표에 맞추려고 옮기지 않는다. 남은 차이는 결과 이익률이다.
+    (결과, None, None)을 돌려주고 인원기록(넘긴 사전)을 채운다. 아래의 한줄 · 비례는 옛 판이 지은 가정을 다시 맞출 때만 쓴다(방식을 넘긴다).
     1.3.1 D6. 판가 축이 있는 회사는 판가 길(`판가맞춤`)을 먼저 한다. 판가로 닿으면 원가 비율 줄은 그대로 두고 (결과, 대표, None)을 돌려주며
     판가기록(넘긴 사전)에 「씀」 True 와 기록을 채운다. 판가 길이 안 되면 판가 줄을 되돌리고 아래 원가율 길로 간다(판가기록에 까닭).
     판가앞 = 앞서 판가 길로 맞춘 기록(다시맞춤 · 얹은 해와 쌓인 배율을 잇는다).
@@ -856,9 +1106,12 @@ def 목표범위맞춤(g: dict, 목표: dict, 대표, 순서="묶음", 역전까
     뺄줄 = 후보에서 뺄 줄(다시맞춤에서 맞춤 뒤 사람 · 판단 모형이 바꾼 줄. 한 칸의 주인은 하나).
     돌려줌: (목표이익률맞춤 결과, 맞춘 줄(번호 하나 또는 목록), 한 줄이 범위 밖이라 비례로 바꾼 기록 또는 None)."""
     cfg = _기본("목표이익률맞춤")
-    방식 = cfg.get("방식") if isinstance(cfg, dict) else None
-    if 방식 not in ("비례", "한줄"):
-        raise ValueError(f"사전컴파일기본값.json 「목표이익률맞춤」 방식은 비례 또는 한줄 입니다(받은 값 {cfg!r}).")
+    방식 = 방식 or (cfg.get("방식") if isinstance(cfg, dict) else None)
+    if 방식 not in ("인원", "비례", "한줄"):
+        raise ValueError(f"사전컴파일기본값.json 「목표이익률맞춤」 방식은 인원 · 비례 · 한줄 가운데 하나입니다(받은 값 {cfg!r}).")
+    for 순 in (순서.values() if isinstance(순서, dict) else [순서]):
+        if 순 not in 목표순서값:
+            raise ValueError(f"동인가정.목표영업이익률순서 는 {' 또는 '.join(목표순서값)} 입니다(받은 값 {순!r}).")
     앞기 = 판가앞 if isinstance(판가앞, dict) and 판가앞.get("씀") else None
     g다른 = copy.deepcopy(g) if 판가먼저 and 앞기 is None else None    # 판가 길을 끈 셈(원가율 길)을 따로 해 보는 사본(처음 맞춤만)
     판res, 판기 = 판가맞춤(g, 목표, 순서, 판가앞) if 판가먼저 else (None, {"줄": []})
@@ -871,12 +1124,18 @@ def 목표범위맞춤(g: dict, 목표: dict, 대표, 순서="묶음", 역전까
             판기.update(다른길=앞기.get("다른길"), 원가값=앞기.get("원가값"), **({"원가전부": 앞기["원가전부"]} if 앞기.get("원가전부") else {}))
         else:
             판기["원가값"] = _기준칸(g, 원줄)
-            판기["다른길"] = _원가율길셈(g다른, 목표, 대표, 순서, 역전까닭, 근, 무엇, 뺄줄, 원줄)
+            판기["다른길"] = _원가율길셈(g다른, 목표, 대표, 순서, 역전까닭, 근, 무엇, 뺄줄, 원줄, 방식)
     if 판가기록 is not None:
         판가기록.clear()
         판가기록.update(판기, 씀=판res is not None)
     if 판res is not None:
         return 판res, 대표, None
+    if 방식 == "인원":
+        res, 기록 = 인원맞춤(g, 목표, 순서)
+        if 인원기록 is not None:
+            인원기록.clear()
+            인원기록.update(기록)
+        return res, None, None
     판까닭 = 판기.get("까닭") if 판기.get("줄") else None             # 판가 축이 있는데 판가 길이 안 된 까닭(멈춤 글에 함께 찍는다)
     후보 = 줄목록(대표) if isinstance(대표, (list, tuple)) else [r for r in 맞춤후보줄(g, 대표, 근) if r == str(대표) or r not in set(뺄줄)]
     저장 = _줄떼기(g, 후보)
@@ -913,12 +1172,12 @@ def 목표범위맞춤(g: dict, 목표: dict, 대표, 순서="묶음", 역전까
 def 원가줄합(g: dict, ck_t) -> dict:
     """맞춤 줄 ck_t(하나 또는 목록) 밖 매출액비율 원가 줄 원가율의 열별 합 {시나리오: {열: 합}}. 다시 맞춤이 「다른 줄이 맞춤 때보다 얼마나 바뀌었나」 를 잰다."""
     구 = {x.get("번호"): x.get("산식") for x in ((g.get("구조") or {}).get("원가줄") or []) if isinstance(x, dict)}
-    뺌 = 줄목록(ck_t)
+    뺌 = 줄목록(ck_t) if ck_t else []
     줄 = [str(COST_RATIO_ROW[k]) for k in sorted(COST_RATIO_ROW) if 구.get(k) == "매출액비율" and str(COST_RATIO_ROW[k]) not in 뺌]
     A = g.get("가정") or {}
     낸 = {}
     for s in ("비관", "기준", "낙관"):
-        열들 = list(((A.get(뺌[0]) or {}).get(s) or {}).keys())
+        열들 = list(((A.get((뺌 or 줄 or [None])[0]) or {}).get(s) or {}).keys())
         낸[s] = {c: round(sum(_f(((A.get(r) or {}).get(s) or (A.get(r) or {}).get("공통") or {}).get(c)) for r in 줄), 9) for c in 열들}
     return 낸
 
@@ -927,8 +1186,9 @@ def 원가줄값(g: dict, ck_t) -> dict:
     """맞춤 줄 ck_t(하나 또는 목록) 밖 매출액비율 원가 줄의 원가율 {12번 번호: {시나리오: {열: 값}}}. 다시 맞춤이 어느 줄을 바꿨는지 가린다."""
     구 = {x.get("번호"): x.get("산식") for x in ((g.get("구조") or {}).get("원가줄") or []) if isinstance(x, dict)}
     A = g.get("가정") or {}
-    뺌 = 줄목록(ck_t)
-    열들 = {s: list(((A.get(뺌[0]) or {}).get(s) or {}).keys()) for s in ("비관", "기준", "낙관")}
+    뺌 = 줄목록(ck_t) if ck_t else []
+    첫 = (뺌 or [str(COST_RATIO_ROW[k]) for k in sorted(COST_RATIO_ROW) if 구.get(k) == "매출액비율"] or [None])[0]
+    열들 = {s: list(((A.get(첫) or {}).get(s) or {}).keys()) for s in ("비관", "기준", "낙관")}
     return {str(COST_RATIO_ROW[k]): {s: {c: round(_f(((A.get(str(COST_RATIO_ROW[k])) or {}).get(s) or (A.get(str(COST_RATIO_ROW[k])) or {}).get("공통") or {}).get(c)), 9)
                                        for c in 열들[s]} for s in ("비관", "기준", "낙관")}
             for k in sorted(COST_RATIO_ROW) if 구.get(k) == "매출액비율" and str(COST_RATIO_ROW[k]) not in 뺌}
@@ -942,6 +1202,8 @@ def _풀안다시나눔(g: dict, 옛줄: dict) -> tuple[list[str], list[str]]:
     A = g["가정"]
     글, 받은, 못받음, 모자람 = [], set(), set(), []
     바꾼칸 = 0
+    잔 = ((g.get("관측") or {}).get("목표영업이익률") or {}).get("잔여기간") or {}
+    잔칸 = (str(잔.get("조정줄")), 잔.get("열"))     # 잔여 기간 맞춤이 맡는 칸(바꾼 원가 아님)
     for 풀 in COST_POOL:
         줄들 = [str(COST_RATIO_ROW[k]) for k in 풀 if k in 구]
         for s in ("비관", "기준", "낙관"):
@@ -952,7 +1214,7 @@ def _풀안다시나눔(g: dict, 옛줄: dict) -> tuple[list[str], list[str]]:
                 def 지금(r):
                     d = A.get(r) or {}
                     return _f((d.get(s) or d.get("공통") or {}).get(c))
-                바뀐 = [r for r in 줄들 if c in ((옛줄.get(r) or {}).get(s) or {}) and abs(지금(r) - _f(옛줄[r][s][c])) > 1e-12]
+                바뀐 = [r for r in 줄들 if c in ((옛줄.get(r) or {}).get(s) or {}) and (r, c) != 잔칸 and abs(지금(r) - _f(옛줄[r][s][c])) > 1e-12]
                 if not 바뀐:
                     continue
                 D = sum(지금(r) - _f(옛줄[r][s][c]) for r in 바뀐)
@@ -997,6 +1259,7 @@ def 목표이익률맞춤(g: dict, tgt_cfg: dict, ck_t, 순서: str | dict = "�
             raise ValueError(f"동인가정.목표영업이익률순서 는 {' 또는 '.join(목표순서값)} 입니다(받은 값 {순!r}).")
     assump = g["가정"]
     줄들 = 줄목록(ck_t)
+    지킨 = 본선넘김.지킨열(g)
     ax = 기간축(g)
     ax_fc = [ax.ID[i] for i in ax.예측]
     cols_t = list(ax_fc) + ["TV"]
@@ -1004,10 +1267,11 @@ def 목표이익률맞춤(g: dict, tgt_cfg: dict, ck_t, 순서: str | dict = "�
 
     def 옮기기(sc_t, col_c, d, 순서_s, 묶인열):
         """열 col_c 의 원가율 합을 d 만큼 옮긴다. 한 줄이면 그 줄에 d(옛 셈), 여럿이면 지금 원가율 몫대로(합이 0 이면 똑같이)."""
-        지금 = {r: _f(assump[r][sc_t].get(col_c)) for r in 줄들}
+        받 = [r for r in 줄들 if col_c not in 지킨.get((r, sc_t), ())]     # 1.3.3. 회사 전망을 넣은 칸은 옮기지 않는다
+        지금 = {r: _f(assump[r][sc_t].get(col_c)) for r in 받}
         합 = sum(지금.values())
-        for r in 줄들:
-            몫 = 1.0 if len(줄들) == 1 else ((지금[r] / 합) if 합 > 0 else 1.0 / len(줄들))
+        for r in 받:
+            몫 = 1.0 if len(받) == 1 else ((지금[r] / 합) if 합 > 0 else 1.0 / len(받))
             new_c = round(지금[r] + d * 몫, 7)
             if sc_t != "기준" and 순서_s == "묶음":
                 base_c = _f(assump[r]["기준"].get(col_c))
@@ -1145,9 +1409,11 @@ def 맞춤줄하한(g: dict, ck_t, 무엇: str, 열들: list | None = None) -> N
         f"③ 설계도에 원가 줄 비율을 적고 다시 짓는다(같은 풀의 줄이 몫대로 덜어낸다)")
 
 
-def 잔여이익률맞춤(g: dict, 잔여목표: dict, ck_t: str) -> dict:
+def 잔여이익률맞춤(g: dict, 잔여목표: dict, ck_t: str, 기준만: bool = False) -> dict:
     """잔여 기간 열(회계연도 중간 재무기준일의 남은 기간)의 영업이익률을 시나리오마다 잔여목표 {시나리오: 율}에 맞춘다. 조정 줄 ck_t 의 잔여 열 원가율만
-    움직인다(다른 열 · 다른 줄은 그대로). 잔여 열이 없으면 빈 사전. 돌려줌: {시나리오: {목표 · 조정전 · 조정후 · 원가율전 · 원가율후}}."""
+    움직인다(다른 열 · 다른 줄은 그대로). 잔여 열이 없으면 빈 사전. 돌려줌: {시나리오: {목표 · 조정전 · 조정후 · 원가율전 · 원가율후}}.
+    기준만 = 참이면(1.5.0 · 판가로 맞추지 않는 회사) 기준 시나리오에서만 풀고, 원가율이 옮긴 폭을 세 시나리오에 똑같이 쓴다. 비관 · 낙관의 이익률은 결과로 둔다
+    (시나리오마다 따로 풀면 원가율 순서가 뒤집힌다)."""
     ax = 기간축(g)
     if ax.잔여 is None:
         return {}
@@ -1159,11 +1425,19 @@ def 잔여이익률맞춤(g: dict, 잔여목표: dict, ck_t: str) -> dict:
         R = dcf엔진.계산(g, 시)
         매, 이 = _f((R["4.Sales"].get("54") or {}).get(잔)), _f((R["6.SG&A"].get("22") or {}).get(잔))
         return (이 / 매) if 매 else 0.0, 매
-    for 시 in ("비관", "기준", "낙관"):
+    옮긴폭 = 0.0
+    for 시 in (("기준", "비관", "낙관") if 기준만 else ("비관", "기준", "낙관")):
         t = float(잔여목표[시])
         전율, _ = 율(시)
         원가전 = _f(g["가정"][ck_t][시].get(잔))
-        for _ in range(20):
+        if 기준만 and 시 != "기준":
+            g["가정"][ck_t][시][잔] = round(원가전 + 옮긴폭, 9)
+            후율, _ = 율(시)
+            맞춤줄하한(g, ck_t, f"잔여 기간({잔}) 영업이익률 맞춤({시} · 기준에서 옮긴 폭)", [잔])
+            낸[시] = {"목표": t, "조정전": round(전율, 6), "조정후": round(후율, 6), "원가율전": round(원가전, 6),
+                     "원가율후": round(_f(g["가정"][ck_t][시].get(잔)), 6), "열": 잔}
+            continue
+        for _ in range(200):                                 # 판매량 연동 줄은 한 번에 차의 일부만 닫힌다(판가 수준이 높을수록 느리다)
             m, 매 = 율(시)
             if abs(m - t) < 1e-7 or not 매:
                 break
@@ -1175,7 +1449,20 @@ def 잔여이익률맞춤(g: dict, 잔여목표: dict, ck_t: str) -> dict:
             raise ValueError(f"잔여 기간 영업이익률 맞춤 실패({시}): 목표 {t:.4f}, 산출 {후율:.4f}")
         낸[시] = {"목표": t, "조정전": round(전율, 6), "조정후": round(후율, 6), "원가율전": round(원가전, 6),
                  "원가율후": round(_f(g["가정"][ck_t][시].get(잔)), 6), "열": 잔}
+        옮긴폭 = _f(g["가정"][ck_t][시].get(잔)) - 원가전
     return 낸
+
+
+def 잔여길맞춤(g: dict, 잔여목표: dict, ck_t: str, 판가씀: bool) -> tuple[dict, bool]:
+    """잔여 기간 맞춤의 길 고르기(1.5.0). 판가로 맞춘 회사는 시나리오마다 풀고, 그 원가율이 비관 ≥ 기준 ≥ 낙관 을 어기면 되돌려 기준에서만 푼다.
+    그 밖의 회사는 기준에서만 푼다. 돌려줌: (잔여이익률맞춤 결과, 기준만 풀었나)."""
+    if 판가씀:
+        전 = _줄떼기(g, ck_t)
+        r = 잔여이익률맞춤(g, 잔여목표, ck_t)
+        if not r or r["비관"]["원가율후"] >= r["기준"]["원가율후"] - 1e-9 and r["기준"]["원가율후"] >= r["낙관"]["원가율후"] - 1e-9:
+            return r, False
+        _줄붙이기(g, 전)
+    return 잔여이익률맞춤(g, 잔여목표, ck_t, 기준만=True), True
 
 
 # ────────────────────────────────────────────────────────────── 시나리오 축 끝의 누적 폭(1.3.1 D3)
@@ -1191,6 +1478,7 @@ def 잔여이익률맞춤(g: dict, 잔여목표: dict, ck_t: str) -> dict:
 # 값을 잘라 붙이지 않는다: 축 줄마다 h년 누적 로그 편차에 한 배율 κ 를 곱해(축 사이 비는 설계도 그대로) 누적 매출 편차가 분위 폭과 같아지게
 # 하고, 그 누적에서 연간 변동률을 거꾸로 푼다. 축 줄이 아닌 칸이 이미 분위 폭 밖으로 민 해는 배율로 닿지 못하므로 멈추고 까닭을 찍는다.
 누적폭허용 = 1e-9
+구분매출줄 = {1: "13", 2: "21", 3: "27", 4: "33", 5: "39", 6: "44"}      # 4번 시트의 구분별 매출액 줄
 
 
 def _누적축줄(g: dict) -> list[str]:
@@ -1251,12 +1539,14 @@ def 누적분포폭(해들: list[dict], hs: list[int], 분위: list[float], 최�
     return {"폭": 폭, "맞춤": 맞춤, "출처": f"회사 h년 누적 변화 분위 폭(FY{min(매)}~FY{max(매)} · 창 {최소}개 이상인 h {len(관)}개)을 a·h^b 에 맞춤"}
 
 
-def _해매출(g: dict, 시: str, ax) -> dict:
-    v = (dcf엔진.계산(g, 시)["4.Sales"].get("54") or {})
+def _해매출(g: dict, 시: str, ax, 뺄구분=()) -> dict:
+    """회계연도별 매출. 뺄구분 = 합에서 뺄 매출 구분 번호."""
+    S4 = dcf엔진.계산(g, 시)["4.Sales"]
+    v, 뺄 = S4.get("54") or {}, [S4.get(구분매출줄[int(n)]) or {} for n in 뺄구분]
     낸 = {}
     for i in ax.실적 + ax.예측:
-        fy = ax.열[i].회계연도
-        낸[fy] = 낸.get(fy, 0.0) + _f(v.get(ax.ID[i]))
+        fy, c = ax.열[i].회계연도, ax.ID[i]
+        낸[fy] = 낸.get(fy, 0.0) + _f(v.get(c)) - sum(_f(x.get(c)) for x in 뺄)
     return 낸
 
 
@@ -1290,10 +1580,12 @@ def 결합분위이익률(g: dict) -> dict | None:
     return 낸
 
 
-def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | None = None) -> dict | None:
+def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | None = None, 뺄구분=()) -> dict | None:
     """비관 · 낙관 매출 축 경로의 h년 누적 폭을 회사 h년 누적 변화 분포의 분위 폭과 견주고(74 · 89 의 거울), 넓으면 규칙 값으로 다시 짓는다.
     g["가정"] 을 그 자리에서 고치고 `관측.누적폭` 에 전후를 남긴다. 축 줄이 없거나 축 편차가 없으면 None. 규칙을 쓸 자료가 없거나
-    축 줄 배율로 분위 폭에 닿지 못하면 멈춘다(ValueError). 시계열 = [{해, 매출}](주지 않으면 `정상화.관측시계열`)."""
+    축 줄 배율로 분위 폭에 닿지 못하면 멈춘다(ValueError). 시계열 = [{해, 매출}](주지 않으면 `정상화.관측시계열`).
+    뺄구분 = 투자 건 다리로 지은 새 매출 구분 번호(1.3.3). 회사 이력에 없는 사업이라 이력 폭과 견주는 매출에서 빼고 `뺀구분` 에 적는다.
+    회사 전망을 넣은 열과 설계도 `누적폭예외` 의 열(1.3.3 · `본선넘김.안좁힐열`)은 그 해 변동률을 그대로 둔다. 그 뒤 해는 그 해의 편차에서 잇는다(한 해에 되돌아오는 톱니를 막는다)."""
     줄 = _누적축줄(g)
     if not 줄:
         return None
@@ -1320,8 +1612,10 @@ def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | 
         with contextlib.redirect_stdout(io.StringIO()):
             시계열 = _정.관측시계열(g, 가정경로)["해"]
     띠 = 누적분포폭(시계열 or [], hs, 분위, 최소, h1, 꼴)
-    기 = _해매출(g, "기준", ax)
-    설 = {s: _해매출(g, s, ax) for s in ("비관", "낙관")}
+    기 = _해매출(g, "기준", ax, 뺄구분)
+    설 = {s: _해매출(g, s, ax, 뺄구분) for s in ("비관", "낙관")}
+    뺀 = {"뺀구분": [{"번호": s["번호"], "이름": s.get("이름"), "까닭": "투자 건으로 새로 세운 매출이라 회사 이력 폭과 견주지 않았다"}
+                  for s in g["구조"]["매출구분"] if s.get("번호") in {int(n) for n in 뺄구분}]} if 뺄구분 else {}
     모든h = list(range(1, max(hs) + 1))
     밑 = [f"{s} FY{끝실 + h}" for s, 매 in (("기준", 기),) + tuple(설.items()) for h in 모든h if not (매.get(끝실 + h) or 0) > 0]
     if 밑:
@@ -1330,6 +1624,8 @@ def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | 
             f"규칙을 쓸 자료가 없어 멈춥니다. 설계도의 그 해 매출 축 값을 다시 봅니다.")
     D설 = {s: {h: math.log(설[s][끝실 + h] / 기[끝실 + h]) for h in 모든h} for s in 설}
     if not any(abs(D설[s][h]) > 누적폭허용 for s in D설 for h in D설[s]):
+        if 뺀:
+            g.setdefault("관측", {})["누적폭"] = {"규칙": "누적분위", "분위": 분위, "다시지음": [], "줄": 줄, **뺀}
         return None
     출처, 폭, 뒤h = {}, {}, {}
     첫h = sorted({열fy[c] - 끝실 for c in 열 if 열fy[c] - 끝실 >= 1})
@@ -1355,12 +1651,15 @@ def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | 
             뒤h[s] = [h for h in hs if h > ha]
             폭[s] = {h: D설[s][ha] for h in 뒤h[s]}
             출처[s] = {h: f"회사 창 모자람(최소 {최소}개). 설계도 FY{끝실 + ha} 편차를 평탄하게 이음(평균 회귀 · √h 로 키우지 않음)" for h in 뒤h[s]}
-    넓음 = {s: [h for h in 뒤h[s] if (D설[s][h] < 폭[s][h] - 누적폭허용 if s == "비관" else D설[s][h] > 폭[s][h] + 누적폭허용)] for s in 폭}
+    둘 = 본선넘김.안좁힐열(g, 줄)
+    둘h = {s: {열fy[c] - 끝실 for c in 둘[s] if c in 열fy} for s in ("비관", "낙관")}
+    넓음 = {s: [h for h in 뒤h[s] if h not in 둘h[s] and (D설[s][h] < 폭[s][h] - 누적폭허용 if s == "비관" else D설[s][h] > 폭[s][h] + 누적폭허용)] for s in 폭}
     기록 = {"규칙": "누적분위", "분위": 분위, "최소표본": 최소, "첫해": f"FY{끝실 + h1}", "맞춤": (띠 or {}).get("맞춤") or {},
            "출처": {s: {f"{h}": 출처[s][h] for h in 뒤h[s]} for s in 폭},
            "분위폭": {s: {f"{h}": round(폭[s][h], 6) for h in 뒤h[s]} for s in 폭},
            "설계도": {s: {f"{h}": round(D설[s][h], 6) for h in 모든h} for s in D설},
-           "넓은해": {s: [f"FY{끝실 + h}" for h in 넓음[s]] for s in 넓음}, "다시지음": [], "줄": 줄}
+           "넓은해": {s: [f"FY{끝실 + h}" for h in 넓음[s]] for s in 넓음}, "다시지음": [], "줄": 줄, **뺀,
+           **({"지킨열": {s: {c: 둘[s][c] for c in 열 if c in 둘[s]} for s in ("비관", "낙관") if 둘h[s]}} if any(둘h.values()) else {})}
     전 = {r: copy.deepcopy(A[r]) for r in 줄}
     for s in ("비관", "낙관"):
         if not 넓음.get(s):
@@ -1377,12 +1676,26 @@ def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | 
         κ = {}
         for c in 뒤열s:
             h = 열fy[c] - 끝실
+            목 = 폭[s][h]
+            앞둔 = [e for e in 둘h[s] if e < h]
+            if 앞둔:                                         # 그대로 둔 해가 앞에 있으면 그 해의 편차보다 좁게 되돌리지 않는다
+                실 = math.log(_해매출(g, s, ax, 뺄구분)[끝실 + max(앞둔)] / 기[끝실 + max(앞둔)])
+                목 = min(목, 실) if s == "비관" else max(목, 실)
+                if (D설[s][h] >= 목) if s == "비관" else (D설[s][h] <= 목):
+                    continue
 
             def 놓기(k):
                 κ[c] = k
                 for r in 줄:                                 # 누적 편차 κ·d 에서 연간 변동률을 거꾸로 푼다(배율 둔 열과 그 바로 뒤 열만 쓴다)
-                    앞, 앞바뀜 = 0.0, False
+                    앞, 앞바뀜, 앞설 = 0.0, False, 0.0
                     for c2 in 열:
+                        if c2 in 둘[s]:                       # 그 해 변동률은 설계도 값 그대로(누적 편차는 앞 해가 옮긴 만큼 옮는다)
+                            앞, 앞설 = 앞 + d[r][c2] - 앞설, d[r][c2]
+                            앞바뀜 = abs(앞 - 앞설) > 1e-15
+                            if c2 in 전[r][s]:
+                                A[r][s][c2] = 전[r][s][c2]
+                            continue
+                        앞설 = d[r][c2]
                         새d = d[r][c2] * κ[c2] if c2 in κ else d[r][c2]
                         if c2 in κ or 앞바뀜:                 # 바로 뒤 열은 설계도 누적 편차로 돌아오게 그 해 변동률만 다시 푼다
                             A[r][s][c2] = round((1 + _f(전[r]["기준"].get(c2))) * math.exp(새d - 앞) - 1, 9)
@@ -1390,8 +1703,7 @@ def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | 
                             A[r][s][c2] = 전[r][s][c2]
                         앞바뀜 = c2 in κ
                         앞 = 새d
-                return math.log(_해매출(g, s, ax)[끝실 + h] / 기[끝실 + h])
-            목 = 폭[s][h]
+                return math.log(_해매출(g, s, ax, 뺄구분)[끝실 + h] / 기[끝실 + h])
             lo, hi = 0.0, 1.0
             f_lo, f_hi = 놓기(lo) - 목, 놓기(hi) - 목
             if f_lo * f_hi > 0:
@@ -1410,10 +1722,12 @@ def 누적폭짓기(g: dict, 가정경로: str | None = None, 시계열: list | 
                 else:
                     hi, f_hi = m, f_m
             놓기((lo + hi) / 2)
+        if not κ:
+            continue
         기록["다시지음"].append(s)
-        기록.setdefault("배율", {})[s] = {c: round(κ[c], 6) for c in 뒤열s}
+        기록.setdefault("배율", {})[s] = {c: round(κ[c], 6) for c in 뒤열s if c in κ}
     if 기록["다시지음"]:
-        후 = {s: _해매출(g, s, ax) for s in 기록["다시지음"]}
+        후 = {s: _해매출(g, s, ax, 뺄구분) for s in 기록["다시지음"]}
         기록["규칙값"] = {s: {f"{h}": round(math.log(후[s][끝실 + h] / 기[끝실 + h]), 6) for h in 뒤h[s]} for s in 후}   # 띠 안의 해는 설계도 값 그대로
         기록["전"] = {r: {s: dict(전[r][s]) for s in 기록["다시지음"]} for r in 줄}
     g.setdefault("관측", {})["누적폭"] = 기록
@@ -1434,12 +1748,12 @@ def _투자비율(g: dict, 시: str, ax, 열들: list[int]) -> dict:
 
 
 def 설비수준짓기(g: dict) -> dict | None:
-    """예측 CAPEX ÷ 매출이 회사 실적 범위를 크게 벗어나면 규칙 값으로 다시 짓는다(1.3.1 D5 설비투자 · 성장 투자 규칙과 같은 부류의 공짜 성장 막기).
-    범위 = [하한배 × 실적 최저, 상한배 × 실적 최고](`사전컴파일기본값.json` 「설비수준」). 실적 회계연도가 최소해 미만이면 규칙을 쓸 자료가 없어 기록만 남긴다.
-    유지규칙이 상각연동(유지 CAPEX = 감가상각비 · 매출과 따로 논다)이거나 매출연동이면 유지규칙 매출연동 · 851 = 실적 감가상각비 ÷ 매출 중앙으로 다시 짓는다
-    (닳은 설비를 다시 사는 몫이 매출과 함께 움직인다. 성장 CAPEX 는 성장규칙 그대로). 다시 지어도 범위 밖이면 값을 자르지 않고 멈춘다(ValueError).
-    그 밖의 유지규칙(직접 · 취득원가비율 · 판매량연동)은 설계도가 설비 물량으로 정한 것이라 다시 짓지 않고 기록 · 경보만 남긴다.
-    g 를 그 자리에서 고치고 `관측.설비수준` 에 전후를 남긴다. 프로젝트 CAPEX 가 있으면 None."""
+    """예측 CAPEX ÷ 매출이 회사 실적 범위를 크게 벗어나면 규칙 값으로 다시 짓는다(1.3.1 D5).
+    범위 = [하한배 × 실적 최저, 상한배 × 실적 최고](`사전컴파일기본값.json` 「설비수준」). 실적 회계연도가 최소해 미만이면 기록만 남긴다.
+    유지규칙이 상각연동 · 매출연동이면 매출연동으로 바꾸고 범위 밖 칸만 851 = (1 − w) × 전 값 + w × 실적 감가상각비 ÷ 매출 중앙(나머지 칸은 전 값).
+    w = 문턱에서 띠 끝(하한 × 띠배, 상한 ÷ 띠배)까지 거리 비례(넘은 쪽만, 그쪽 문턱 ≤ 0 이면 1). 띠 밖 칸이 다시 지어도 범위 밖이거나
+    띠 안 칸이 띠 밖으로 나가면 값을 자르지 않고 멈춘다(ValueError). 그 밖의 유지규칙은 기록 · 경보만.
+    g 를 고치고 `관측.설비수준` 에 전후 · 섞음을 남긴다. 프로젝트 CAPEX 가 있으면 None."""
     투 = (g.get("구조") or {}).get("투자") or {}
     if 투.get("프로젝트"):
         return None
@@ -1447,9 +1761,9 @@ def 설비수준짓기(g: dict) -> dict | None:
     if not ax.연간예측 or not ax.FY실적:
         return None
     cfg = _기본("설비수준")
-    하, 상, 최소 = float(cfg["하한배"]), float(cfg["상한배"]), int(cfg["최소해"])
+    하, 상, 최소, 띠 = float(cfg["하한배"]), float(cfg["상한배"]), int(cfg["최소해"]), float(cfg["띠배"])
     실 = _투자비율(g, "기준", ax, ax.FY실적)
-    기록 = {"규칙": "설비수준", "하한배": 하, "상한배": 상, "실적": {c: round(v[0], 6) for c, v in 실.items()}}
+    기록 = {"규칙": "설비수준", "하한배": 하, "상한배": 상, "띠배": 띠, "실적": {c: round(v[0], 6) for c, v in 실.items()}}
     if len(실) < 최소:
         기록["판정"] = f"실적 회계연도 {len(실)}해(최소 {최소}해 미만)라 규칙을 쓸 자료가 없다. 예측 설비투자를 그대로 둔다"
         g.setdefault("관측", {})["설비수준"] = 기록
@@ -1457,13 +1771,14 @@ def 설비수준짓기(g: dict) -> dict | None:
     lo, hi = 하 * min(v[0] for v in 실.values()), 상 * max(v[0] for v in 실.values())
     기록["범위"] = [round(lo, 6), round(hi, 6)]
 
+    def 섞음(v):
+        if lo <= v <= hi:
+            return 0.0
+        return min(1.0, (lo - v) / (lo - lo * 띠) if v < lo and lo > 0 else (v - hi) / (hi / 띠 - hi) if v > hi and hi > 0 else 1.0)
+
     def 밖():
-        낸 = []
-        for 시 in ("비관", "기준", "낙관"):
-            for c, v in _투자비율(g, 시, ax, ax.연간예측).items():
-                if not lo - 1e-12 <= v[0] <= hi + 1e-12:
-                    낸.append((시, c, round(v[0], 6)))
-        return 낸
+        return [(시, c, round(v[0], 6)) for 시 in ("비관", "기준", "낙관") for c, v in _투자비율(g, 시, ax, ax.연간예측).items()
+                if not lo - 1e-12 <= v[0] <= hi + 1e-12]
     전밖 = 밖()
     기록["범위밖"] = [list(x) for x in 전밖]
     if not 전밖:
@@ -1481,9 +1796,21 @@ def 설비수준짓기(g: dict) -> dict | None:
     A = g["가정"]
     전 = {"유지규칙": 규, "851": copy.deepcopy(A.get("851"))}
     열 = [ax.ID[i] for i in ax.예측] + [ax.ID[ax.영구]]
+    # 나머지 칸은 다시 짓기 전 유지 CAPEX(8번 101) ÷ 매출을 옮겨 값이 그대로다
+    새 = {}
+    for 시 in ("비관", "기준", "낙관"):
+        r = dcf엔진.계산(g, 시)
+        유, 매 = r["8.CapEx"].get("101") or {}, r["4.Sales"].get("54") or {}
+        if any(not _f(매.get(c), 0.0) and _f(유.get(c), 0.0) for c in 열):
+            raise ValueError(f"설비투자 수준: {시} 매출 0 인 열에 유지 CAPEX 가 있어 칸별로 옮기지 못합니다. 멈춥니다.")
+        새[시] = {c: round(_f(유.get(c), 0.0) / _f(매[c]), 9) if _f(매.get(c), 0.0) else 0.0 for c in 열}
+    섞 = [[시, c, round(섞음(v), 6)] for 시, c, v in 전밖]
+    for 시, c, w in 섞:
+        새[시][c] = round((1 - w) * 새[시][c] + w * 비율, 9)
     투["유지규칙"] = "매출연동"
-    A["851"] = {시: {c: round(비율, 9) for c in 열} for 시 in ("비관", "기준", "낙관")}
-    후밖 = 밖()
+    A["851"] = 새
+    띠안 = {(시, c) for 시, c, w in 섞 if w < 1}
+    후밖 = [x for x in 밖() if (x[0], x[1]) not in 띠안 or 섞음(x[2]) >= 1]
     if 후밖:
         투["유지규칙"] = 전["유지규칙"]
         if 전["851"] is None:
@@ -1495,9 +1822,9 @@ def 설비수준짓기(g: dict) -> dict | None:
             f"설비투자 수준: 예측 CAPEX ÷ 매출이 회사 실적 범위({lo*100:.1f}~{hi*100:.1f}%, 실적 최저 · 최고의 {하} · {상}배) 밖이라 유지 CAPEX 를 "
             f"매출연동(실적 감가상각비 ÷ 매출 중앙 {비율*100:.1f}%)으로 다시 지었지만 {x[0]} {x[1]} 이 {x[2]*100:.1f}% 로 여전히 밖입니다(밖인 칸 {len(후밖)}개). "
             f"값을 잘라 붙이지 않고 멈춥니다. 설계도 투자설계(성장규칙 · 매출자본비율)나 매출 경로를 다시 봅니다.")
-    기록.update(판정=f"예측 CAPEX ÷ 매출이 실적 범위({lo*100:.1f}~{hi*100:.1f}%) 밖인 칸이 {len(전밖)}개라 유지 CAPEX 를 매출연동 "
-                  f"(실적 감가상각비 ÷ 매출 중앙 {비율*100:.2f}%)으로 다시 지었다", 다시지음=True, 전=전, 유지율=round(비율, 9),
-              실적상각=[round(v[1], 6) for v in 실.values()])
+    기록.update(판정=f"예측 CAPEX ÷ 매출이 실적 범위({lo*100:.1f}~{hi*100:.1f}%) 밖인 칸 {len(전밖)}개만 유지 CAPEX 를 "
+                  f"실적 감가상각비 ÷ 매출 중앙 {비율*100:.2f}% 쪽으로 다시 지었다(섞음 비율 {', '.join(f'{시} {c} {w:.2f}' for 시, c, w in 섞)}, 나머지 칸은 전 값)",
+              다시지음=True, 전=전, 유지율=round(비율, 9), 섞음=섞, 실적상각=[round(v[1], 6) for v in 실.values()])
     g.setdefault("관측", {})["설비수준"] = 기록
     return 기록
 
@@ -1702,6 +2029,11 @@ def _설계도근거(*후보):
 
 _설계도딱지 = re.compile(r"^\[(공시|계산|관측|판단|법령|회사주장|외부평가|추정)\]\s*")
 # [추정] 형식 판정(산식 · 접수번호)은 `기본값표지.추정빠진것` 한 곳
+
+
+# 영구가치의 독자용 근거 기본 문장. 숫자는 장부 자리표시라 판단 모형이 219(RONIC)를 바꿔도 따라간다(1.3.3). 기본 RONIC 은 무위험이자율에서 낸 값이라 해자 등급을 까닭으로 대지 않는다
+종착글 = ("영구성장률은 {S:212:기준|퍼2}, 신규투자수익률(RONIC)은 {S:219:기준|퍼2}입니다. "
+       "영구기간에 다시 투자하는 몫은 영구성장률을 신규투자수익률로 나눈 값입니다.")
 
 
 def _설계도표지(글, 표지: str = "[판단]", 이름: str = "") -> tuple:
@@ -2050,8 +2382,36 @@ def _normalize_stake_spec(eq_item: dict) -> dict:
     return out
 
 
+def A2분류읽기(g: dict, 조사폴더) -> dict[str, str]:
+    """A2 보정본(`조사폴더/원천_조립.json`)이 낸 비유동 부채 · 기타금융부채(유동)의 계정 분류 {번호: 분류}. 재무기준일이 같은 보정본만 읽는다.
+    표준 분류가 아닌 글은 원천붓기와 같은 함수(`소비처표준화`)가 막는다. 여기서는 막힌 보정본을 읽지 않고 원천붓기가 멈추게 둔다."""
+    p = os.path.join(조사폴더, "원천_조립.json") if 조사폴더 else None
+    if not p or not os.path.isfile(p):
+        return {}
+    import 공시채움 as _채                                 # noqa: PLC0415
+    import 원천붓기 as _붓                                 # noqa: PLC0415
+    try:
+        a2 = json.loads(io.open(p, "r", encoding="utf-8").read())
+        F = _채.재무날(g)
+        if not isinstance(a2, dict) or not F or _채.A2기준(a2) != F:
+            return {}
+        a2, _, 막음 = _붓.소비처표준화(a2, g)
+    except (_붓.멈춤, ValueError, TypeError, KeyError, OSError):
+        return {}
+    return {} if 막음 else {str(r): 계정분류(a2, r) for r in 분류부채줄 if 계정분류(a2, r)}
+
+
+def 회전일수실적(R: dict, 일수줄: str, 잔액줄: str, 열들: list[str], 이름: str) -> float:
+    """엔진 9번이 실적 열에 낸 회전일수의 중앙값. 잔액이 있는데 0 일이면 회전 기준액이 빈 해(못 잰 해)라 뺀다. 잰 해가 없으면 멈춘다."""
+    W = R["9.WC"]
+    잰 = [_f(W[일수줄].get(c)) for c in 열들 if _f(W[일수줄].get(c)) != 0 or _f(W[잔액줄].get(c)) == 0]
+    if not 잰:
+        raise ValueError(f"{이름} 잔액이 있는데 회전일수를 잴 원가 실적이 없습니다. 설계도 실적.성격별비용 을 채우거나 동인가정.{이름}회전일수 를 근거와 함께 적으십시오.")
+    return round(온톨로지_하네스._median(잰, 잰[-1]), 1)
+
+
 def _ensure_sobi_and_unused(g: dict) -> None:
-    """Sheet 13 소비처(I-02·I-03·I-28·C-08) 및 Sheet 12 미사용 표지(I-52)·방향선언(R-35) 무결성을 결정론적으로 보장한다."""
+    """Sheet 13 소비처(I-02·I-03·I-28) 및 Sheet 12 미사용 표지(I-52)·방향선언(R-35) 무결성을 결정론적으로 보장한다."""
     sw = g.get("스위치") or {}
     lease_inc = sw.get("리스부채포함", "포함")
     sobi = g.setdefault("소비처", {})
@@ -2065,8 +2425,11 @@ def _ensure_sobi_and_unused(g: dict) -> None:
     sobi["24"] = "명시적 제외"
     sobi["25"] = "비영업자산"
     sobi["29"] = "비영업자산"
-    for r_liab in ("42", "50", "51", "52", "53"):
-        sobi[r_liab] = "명시적 제외"
+    # 비유동 부채(50~53)와 기타금융부채(유동 42)는 A2 가 원문으로 낸 분류를 따른다(`A2분류읽기` · 원천붓기). 분류가 없을 때만 계산 밖에 두고,
+    # 잔액이 남아 있으면 자체검사(분류부채 줄)가 분류나 까닭을 요구한다
+    for r_liab in 분류부채줄:
+        if not 계정분류(g, r_liab):
+            sobi[str(r_liab)] = "명시적 제외"
     # 당기법인세 자산·부채(12·41)는 운전자본·이자부부채에 넣지 않고, 순액을 시점가정 218(부채성 항목)에서 한 번만 정산한다.
     for r_ctax in ("12", "41"):
         sobi[r_ctax] = "명시적 제외"
@@ -2079,12 +2442,7 @@ def _ensure_sobi_and_unused(g: dict) -> None:
         "41": "당기법인세부채(운전자본·이자부부채 제외, 자산과 상계한 순액을 시점가정 218에서 차감)",
         "24": "영업권(인수 사업 현금창출력이 영업 FCFF에 포함되어 중복 가산 제외)",
         "39": "유동리스부채(영업비용 리스료 반영에 따라 브리지 차감 제외)",
-        "42": "기타유동금융부채(비이자성 운영 금융부채로 차입금 브리지 제외)",
         "47": "비유동리스부채(영업비용 리스료 반영에 따라 브리지 차감 제외)",
-        "50": "기타비유동지급채무(비이자부 장기채무로 브리지 제외)",
-        "51": "장기미지급금(비이자부 장기채무로 브리지 제외)",
-        "52": "기타비유동금융부채(비이자부 항목으로 브리지 제외)",
-        "53": "기타비유동부채(장기계약부채·이연수익 등 비이자부 운영부채 잔여분으로 브리지 제외)",
     }
     for rk, cls_val in sobi.items():
         if rk in src_gr and isinstance(src_gr[rk], list) and len(src_gr[rk]) >= 3:
@@ -2129,6 +2487,7 @@ def _ensure_sobi_and_unused(g: dict) -> None:
             if isinstance(gv, list) and gv and gv[0] == "미사용":
                 unused_set.append(base_u)
     g["미사용"] = sorted(unused_set)
+    미사용.선언맞추기(g)                                      # 열별 가정 밖의 줄(시점가정 213 따위)
 
 
 온톨로지판정파일 = "온톨로지_판정.json"
@@ -2179,6 +2538,38 @@ def 지도성장규칙(조사폴더) -> tuple:
     return None, ""
 
 
+class 투자한벌멈춤(ValueError):
+    """유지규칙 상각연동 · 성장규칙 없음 · 프로젝트 0개인데 매출이 는다. 매출이 투자 없이 자란다."""
+
+
+_컴파일유지규칙 = ("상각연동", "매출연동")                          # 컴파일이 칸을 채우는 유지규칙
+
+
+def 초안유지규칙(조사폴더) -> str | None:
+    """`_raw/동인진단.json` 구조초안.투자.유지규칙. 성장규칙과 한 벌이라 설계도가 둘 다 비웠을 때만 함께 읽는다(1.3.3)."""
+    try:
+        d = json.loads(io.open(os.path.join(조사폴더 or "", "동인진단.json"), "r", encoding="utf-8").read())
+        규 = ((d.get("구조초안") or {}).get("투자") or {}).get("유지규칙")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return 규 if 규 in _컴파일유지규칙 else None
+
+
+def 투자한벌글(g: dict) -> str | None:
+    """매출이 투자 없이 자라는 꼴이면 멈춤 글, 아니면 None."""
+    투 = (g.get("구조") or {}).get("투자") or {}
+    if 투.get("유지규칙", "직접") != "상각연동" or 투.get("성장규칙", "없음") != "없음" or 투.get("프로젝트"):
+        return None
+    매 = dcf엔진.계산(g, "기준")["4.Sales"]["54"]
+    ax = 기간축(g)
+    첫, 끝 = _f(매.get(ax.ID[ax.FY실적[-1]])), _f(매.get(ax.ID[ax.연간예측[-1]]))
+    if 끝 <= 첫 * 1.005:
+        return None
+    return (f"유지 투자는 감가상각비만큼(상각연동)이고 성장 투자는 없는데 매출이 {첫:,.0f} 에서 {끝:,.0f} 로 늡니다. 매출이 투자 없이 자랍니다. "
+            "투자설계 의 유지규칙과 성장규칙은 한 벌입니다. 둘 다 비우면 동인진단 구조초안의 한 벌을 그대로 받습니다. 적을 때는 "
+            "「매출연동 · 없음」 이나 「상각연동 · 매출자본비율」, 또는 투자프로젝트 를 근거와 함께 적습니다")
+
+
 제약붓기표 = "붓기_비고"   # 가정 `제약` 안에 붓기가 남기는 한 줄(외부제약검증이 `_비고` 칸으로 받는다). 부은 블록의 지문이 든다
 
 
@@ -2225,7 +2616,7 @@ def 외부제약붓기(g_obj: dict, 조사폴더) -> str:
 
 def _우선주기본지분동등(bp: dict) -> bool:
     """설계도 `우선주처리` 칸이 비고 우선주차감액이 있는 국내 회사(국가 KR, 국가가 없으면 표시통화 KRW)의 우선주인가.
-    키트 규칙(CLAUDE.md 우선주 갈래): 국내 의결권 없는 우선주의 기본은 지분동등. 우선주명칭이 의결권 있음 · 상환 · 전환을 말하면 기본에서 뺀다(옛 동작 시가차감)."""
+    키트 규칙(규칙/가치조립.md 「우선주는 갈래를 고른다」): 국내 의결권 없는 우선주의 기본은 지분동등. 우선주명칭이 의결권 있음 · 상환 · 전환을 말하면 기본에서 뺀다(옛 동작 시가차감)."""
     sh = ((bp.get("실적") or {}).get("주식및주가")) or {}
     if _있음(sh.get("우선주처리")) or _base_f(sh.get("우선주차감액", 0.0)) <= 0:
         return False
@@ -2323,6 +2714,16 @@ def 평가종가붓기(g_obj: dict, 조사폴더) -> str:
     바뀜 = isinstance(전, (int, float)) and not isinstance(전, bool) and abs(전 - r["종가"]) > 1e-9
     return "평가기준일 종가: %s 열 %s원(%s · %s)%s" % (열, format(r["종가"], ",.0f"), r["날짜"], r["파일"],
                                                " · 칸에 있던 %s 대신" % format(전, ",.0f") if 바뀜 else "")
+
+
+def _연장대조다시(g_obj: dict) -> str:
+    """종가를 부은 뒤 시점가정 249 · 250(연장 전 · 후 주당가치)을 지금 값으로 다시 적는다(`온톨로지_하네스.연장대조갱신`). 종가가 WACC 를 옮기면 컴파일 때 값이 낡는다.
+    엔진이 서지 않는 가정은 그대로 두고 까닭을 알린다(뒤 진단이 막는다). 돌려주는 것: 한 줄 보고 또는 빈 글."""
+    try:
+        바뀜 = 온톨로지_하네스.연장대조갱신(g_obj, dcf엔진)
+    except Exception as e:                                     # noqa: BLE001
+        return f"연장 전 · 후 주당가치(249 · 250)를 다시 적지 못했다: {type(e).__name__}: {e}"
+    return "연장 전 · 후 주당가치(249 · 250)를 종가를 부은 뒤 값으로 다시 적었다" if 바뀜 else ""
 
 
 def A2근거잇기(g: dict, 조사폴더, 후보) -> list[str]:
@@ -2424,26 +2825,62 @@ def 잔여매출멈춤글(g: dict, 가정경로: str | None = None) -> str | Non
               "`python 스크립트/잔여기간.py <가정> --경로 전년동기|누계연장|금액 --율 … --적기` 로 잔여 기간 길을 적는다(가정_스키마 「잔여 기간 열」)")
 
 
+def 다리구분짓기(bp: dict, segs: list, ax, 금액단위: str) -> list[dict]:
+    """회사 전망 처분의 매출 다리 「새 구분」 에서 설계도 매출구분 줄을 짓는다. 같은 번호가 설계도에 이미 있으면 짓지 않는다(설계도가 앞선다).
+    판매량 = 그 사업의 연 매출(금액 단위), 기준 판매단가 1. 경로를 적지 않으면 시작 해부터 도달 해까지 고르게 채우고 그 뒤는 도달 매출 그대로다."""
+    있는 = {"%s" % s.get("번호") for s in segs}
+    낸 = []
+    for x in bp.get("계획조정") or []:
+        매 = ((x.get("다리") or {}).get("매출") or {}) if x.get("처분") == "반영" else {}
+        if 매.get("꼴") != "새 구분" or "%s" % 매.get("구분") in 있는:
+            continue
+        시작, 도달 = 본선넘김._해(매["시작"]), 본선넘김._해(매["도달"])
+        도 = 매["도달매출"] if isinstance(매["도달매출"], dict) else {s: 매["도달매출"] for s in ("비관", "기준", "낙관")}
+        해 = {ax.ID[i]: ax.열[i].회계연도 for i in ax.예측}
+        고른 = {s: {c: round(도[s] * min(1.0, max(0.0, (y - 시작 + 1) / (도달 - 시작 + 1))), 6) for c, y in 해.items()} for s in 도}
+        낸.append({"번호": 매["구분"], "이름": 매.get("이름") or x.get("항목"), "경로": "수준", "판매량산정": "직접", "판매량공시": "아니오", "밑값": "판매단가",
+                  "판매량명칭": "연 매출 규모", "판매량단위": 금액단위, "판매단가명칭": "판매단가 지수", "기준판매량": 도["기준"], "기준판매단가": 1.0,
+                  "기준판매단가근거": "[계산] 판매량을 연 매출 금액으로 적어 단가를 1 로 두었다",
+                  "원가가중": 매.get("원가가중"), "판매량경로": 매.get("경로") or 고른, "단가변동률": 0.0, "단가근거": "[판단] 매출 목표가 금액이라 단가를 따로 움직이지 않는다",
+                  "근거": 매.get("근거") or x.get("근거")})
+        있는.add("%s" % 매["구분"])
+    return 낸
+
+
 def 설계도컴파일붓기(bp: dict, 조사폴더, 회차메타: dict | None = None, 옛가정: dict | None = None,
                    가정경로: str | None = None) -> tuple[dict, list[str]]:
     """`--설계도` 경로의 컴파일과 붓기 차례. 컴파일 → 회차 가정 메타 옮김 → 외부 제약 → 평가기준일 종가 → 우선주 기본 지분동등 →
     덮어쓸 옛 가정의 사람 답 잇기(`사람답잇기` · 같은 회사 · 같은 기준일일 때만).
     종목코드는 설계도 · 회차 가정 · `_raw/dart_기업개황.json` 차례로 잇고, 평가종가붓기가 그 코드로 시세 파일을 찾는다.
+    회사 전망(조사 산출)에 처분이 없으면 컴파일 앞에서 멈춘다(1.3.3 · `본선넘김.전망모으기`).
     돌려주는 것: (가정, 붓기 알림 줄들)"""
+    if 조사폴더:
+        빈 = 본선넘김.처분없는(본선넘김.전망모으기(조사폴더), 본선넘김.조정줄들(bp))
+        if 빈:
+            raise 본선넘김.전망처분멈춤(본선넘김.처분멈춤글(빈))
     try:
         g_out = compile_from_blueprint(bp, 조사폴더)
     except 목표범위멈춤 as e:
         g_out = _규칙목표로다시(bp, 조사폴더, 회차메타, 옛가정, 가정경로, e)
     # 회차 시작 때 가정 메타에 적은 칸(모드 · 이해관계 · 종목코드 …)은 덮어쓰지 않고 그대로 옮긴다
     g_out.setdefault("메타", {}).update(회차메타 or {})
+    import 쌓기                                                 # noqa: PLC0415
+    성격 = 쌓기.성격값(조사폴더)                                # 자료성격은 도구만 정한다. 회차 메타에 적힌 값이 있어도 도구의 값이 이긴다
+    g_out["메타"].pop("자료성격", None)
+    if 성격:
+        g_out["메타"]["자료성격"] = 성격
     알림 = [외부제약붓기(g_out, 조사폴더)]
     종가글 = 평가종가붓기(g_out, 조사폴더)
     알림.append(종가글)
     알림.append(_우선주지분동등환산(g_out, bp, 종가글))   # 99 기준일 열이 평가기준일 종가로 바뀐 때만 지분동등(아니면 시가차감 · 근거에 까닭)
     g_out, 잔알림 = 잔여매출길(g_out, bp, 옛가정, 가정경로)
     알림 += 잔알림
+    한벌 = 투자한벌글(g_out) if 조사폴더 else None
+    if 한벌:
+        raise 투자한벌멈춤(한벌)
     if 옛가정 is not None and 가정경로:
         알림 += 사람답잇기(옛가정, g_out, 가정경로)
+    알림.append(_연장대조다시(g_out))
     return g_out, 알림
 
 
@@ -2825,6 +3262,22 @@ def _수꼴(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
+def 영구베타맞추기(g: dict, 조사폴더, w_in: dict) -> None:
+    """영구기간 베타와 부채비율을 규칙 하나(`안정성장.영구베타규칙` · 판단 모형 J22 와 같은 함수)로 채운다. 부채비율은 설계도가 적은 값, 없으면 업종 평균, 그도 없으면 예측기간 값.
+    판단 모형이 돌면 같은 규칙으로 다시 적는다. 여기서는 판단 모형 앞의 가정도 같은 규칙을 따르게 한다."""
+    import 안정성장                                           # noqa: PLC0415
+    영 = g["WACC"]["영구기간"]
+    예R = dcf엔진.계산(g, "기준")["WACC"]["예측기간"]
+    업 = None if w_in.get("영구DE") is not None else 안정성장.업종줄(os.path.dirname(os.path.abspath(조사폴더)) if 조사폴더 else None, g)
+    if 업:
+        영["DE"] = 업["DE"]
+    규 = 안정성장.영구베타규칙(예R["현금보정베타u"], 영["DE"] if 영.get("DE") is not None else 예R["DE"], 영["한계세율"], 영.get("부채베타"))
+    영["베타u"] = 규["βU"] * (1.0 if 예R["베타현금보정"] == "보정됨" else 1 - 영.get("현금비중", 0.0))
+    g["WACC근거"]["10"][3] = "%s · 영구 βu %.2f(예측기간 차입 베타를 1.0 쪽으로 3분의 1 옮김)" % (g["WACC근거"]["10"][3], 영["베타u"])
+    if 업:
+        g["WACC근거"]["14"][3] = "%s · 영구기간 부채비율 %.1f%%(업종 평균 %s · %s)" % (g["WACC근거"]["14"][3], 100 * 업["DE"], 업.get("줄") or "업종", 업.get("지역") or "-")
+
+
 def 설계도점검(bp) -> list[str]:
     """설계도에서 컴파일이 바로 읽는 칸의 있음과 꼴. 문제마다 「칸 이름: 까닭」 한 줄. 빈 목록이면 통과."""
     if not isinstance(bp, dict):
@@ -2904,6 +3357,13 @@ def 설계도점검(bp) -> list[str]:
     for 묶음 in ("매출구분", "비영업지분", "투자프로젝트"):
         if bp.get(묶음) is not None and not isinstance(bp.get(묶음), list):
             낸.append(f"{묶음}: [ … ] 목록이어야 합니다")
+    if bp.get("계획조정") is not None:
+        if isinstance(bp["계획조정"], list) and all(isinstance(x, dict) for x in bp["계획조정"]):
+            낸 += 본선넘김.처분꼴(bp["계획조정"])
+        else:
+            낸.append("계획조정: [ { … } ] 목록이어야 합니다(가정_스키마 「회사 전망 장부」)")
+    if isinstance(bp.get("동인가정"), dict) and bp["동인가정"].get("누적폭예외") is not None:
+        낸 += 본선넘김.예외꼴(bp["동인가정"]["누적폭예외"])
     for 묶음 in ("인건비설계", "투자설계", "세금", "운전자본설계", "온톨로지"):
         if bp.get(묶음) is not None and not isinstance(bp.get(묶음), dict):
             낸.append(f"{묶음}: {{ … }} 묶음이어야 합니다")
@@ -3014,6 +3474,23 @@ def _표지상태맞춤(g: dict) -> None:
                 v[2] = 표
 
 
+이익률범위여유 = 0.02          # 950 · 951 대조 범위에 두는 위아래 여유(정한 값 · 근거 약 · 값 계산에 쓰지 않는다)
+이익률범위표지 = "회계연도 영업이익률과 영구기간 영업이익률"
+
+
+def 회계연도율들(기간들, 율들):
+    """실적 열 가운데 회계연도(FY…) 의 율만. 분기 · 반기 누계는 계절에 따라 낮거나 높아 한 해의 하한 · 상한이 되지 못한다. 회계연도가 없으면 모두."""
+    return [m for p, m in zip(기간들, 율들) if ("%s" % p).startswith("FY")] or list(율들)
+
+
+def 이익률범위글(쪽, 준값):
+    """950 · 951 의 근거 글. 실제로 무엇에서 온 값인지 적는다."""
+    if 준값 is not None:
+        return "설계도에 적은 영업이익률 %s입니다." % 쪽
+    return "%s 가운데 가장 %s 값에 %.0f%%p 여유를 둔 점검용 %s입니다. 업황이나 동종 회사에서 잰 값이 아닙니다." % (
+        이익률범위표지, "낮은" if 쪽 == "하한" else "높은", 이익률범위여유 * 100, 쪽)
+
+
 def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     """의미 기반 설계도(Blueprint JSON)를 읽어 온톨로지·가변연차·다중 매출 스트림·단일 인과 배선·실무 NOA/WC/TAX 무결성 100% ADDER v13 가정 JSON으로 컴파일한다.
     `조사폴더` = 갈래 산출 폴더(_raw). 시장 자료(합성등급 스프레드 표)를 읽기만 한다. 설계도에 없는 판단값은 `사전컴파일기본값.json` 에서 읽고 근거 첫 칸에 기본값 표지를 단다."""
@@ -3087,7 +3564,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     g["스위치"] = {
         "적용시나리오": "기준",
         "현금흐름발생시점": "기중",
-        "영구가치할인시점": "기말",
+        "영구가치할인시점": "기중",      # 예측기간 현금흐름과 같은 시점으로 할인해야 예측 햇수를 바꿔도 값이 같다(1.4.0)
         "리스부채포함": lease_inc,
     }
 
@@ -3117,8 +3594,8 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         emp_path = "증가율"
         bonus_mode = "없음"
 
-    maint_rule = inv_cfg.get("유지규칙", "상각연동")
     growth_rule = inv_cfg.get("성장규칙")
+    maint_rule = inv_cfg.get("유지규칙") or (초안유지규칙(조사폴더) if not _있음(growth_rule) else None) or "상각연동"
     growth_rule_note = ""
     if not _있음(growth_rule):
         # 설계도에 안 적으면 동인진단 구조초안, 그다음 동인 지도가 고른 규칙을 읽는다(동인진단.json 이 없으면 멈춤). 둘 다 규칙을 내지 않았으면 「없음」
@@ -3134,8 +3611,6 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     nol_mode = tax_cfg.get("결손금처리") or ("결손금금액" if nol_bal > 0 else "세율수렴_예측결손이월")
     if nol_mode not in ("세율수렴", "결손금금액", "세율수렴_예측결손이월"):
         nol_mode = "결손금금액" if nol_bal > 0 else "세율수렴_예측결손이월"
-
-    has_separate_tv_wacc = bool(hz["연도별WACC사용"]) or bool(w_in.get("영구WACC분리")) or any(k in w_in for k in ("영구베타u", "영구DE", "영구스프레드"))
 
     # Check if primary segment uses stock-form volume (점포·가입자 저량 × 점포당 매출) — if so, variable merchandise/service cost must track revenue unless explicitly overridden to 판매량!
     segs_raw_pre = bp.get("매출구분") or []
@@ -3192,8 +3667,9 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
             "정상화계단": "예" if ("M1_경기순환" in ont["보조표지"] or (bp.get("동인가정") or {}).get("정상화계단")) else "아니오",
         },
         "할인": {
-            "영구WACC": "따로" if has_separate_tv_wacc else "예측과같음",
-            "연도별WACC": "사용" if (hz["연도별WACC사용"] and n_fade > 0) else "미사용",
+            # 1.4.0. 영구기간 할인율은 모든 회사가 규칙 하나(판단 모형 J22)로 따로 두고 영구가치에만 쓴다. 예측기간의 할인율은 하나다
+            "영구WACC": "따로",
+            "연도별WACC": "미사용",
             "무위험이자율": rf_struct,
             "타인자본비용": "스프레드",
             "베타출처": "직접",
@@ -3259,7 +3735,9 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
                                           for i, x in enumerate(conv_in[:3], start=1)]
 
     # Full 1..6 Revenue Streams (경로 = 증가율 | 수준 [직접 / 능력 / 저량] + 수명 T1)
-    segs_raw = bp.get("매출구분") or [{"번호": 1, "이름": "주력 사업", "경로": "증가율"}]
+    segs_raw = list(bp.get("매출구분") or [{"번호": 1, "이름": "주력 사업", "경로": "증가율"}])
+    다리구분 = 다리구분짓기(bp, segs_raw, ax, unit_amt)         # 투자 건의 매출 다리 「새 구분」(1.3.3)
+    segs_raw += 다리구분
     used_seg_nums: list[int] = []
     raw_seg_remap: dict[str, int] = {}
     seg_specs_by_no: dict[int, dict] = {}
@@ -3305,6 +3783,8 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
                 "단가입력": s_obj.get("단가입력", "전년대비"),
                 "기준기간": s_obj.get("기준기간", "직전회계연도"),
             })
+            if s_obj.get("밑값") == "판매단가":             # 기준 기간 매출이 없는 새 구분: 기준 물량 × 기준 판매단가에서 출발한다
+                seg_decl["밑값"] = "판매단가"
             if s_obj.get("저량단위"):
                 seg_decl["저량단위"] = _clean_text(s_obj["저량단위"])
             if vol_calc == "능력":
@@ -3514,10 +3994,14 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         active_h_rows.append(h_row)
         orig_key = next((ok for ok, mv in raw_seg_remap.items() if mv == sno), str(sno))
         raw_spec = seg_specs_by_no[sno]
+        if s_obj.get("밑값") == "판매단가":                  # 새 구분은 실적이 없다. 부문 합 대사(마지막 구분이 차이를 받는다)에서 뺀다
+            active_h_rows.pop()
+            put13(h_row, 0.0, f"부문별 매출 · {s_obj['이름']} · 새로 시작하는 사업이라 실적이 없습니다")
+            continue
         s_vals = raw_spec.get("매출실적", seg_hist.get(str(sno), seg_hist.get(orig_key, seg_hist.get(s_obj["이름"]))))
         if s_vals is not None:
             put13(h_row, s_vals, f"부문별 매출 주석 · {s_obj['이름']}")
-        elif len(g["구조"]["매출구분"]) == 1:
+        elif sum(1 for x in g["구조"]["매출구분"] if x.get("밑값") != "판매단가") == 1:
             put13(h_row, src["62"], f"부문별 매출 · {s_obj['이름']}")
         else:
             seg_missing.append(h_row)
@@ -3532,7 +4016,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         src[str(last_hr)][p] = round(src["62"][p] - others, 4)
     if seg_missing and any(hr != last_hr for hr in seg_missing):
         # 실적이 없어 0 을 둔 구분의 매출이 마지막 구분(매출액과의 차이)에 들어 있다. 마지막 구분 값은 공시 부문 값이 아니다
-        src_gr[str(last_hr)] = [f"{근거없음표지} 부문별 매출 · {g['구조']['매출구분'][-1]['이름']} · 매출액에서 다른 구분을 뺀 값이고, 실적이 없어 0 을 둔 구분의 매출이 함께 들어 있습니다. 이 값의 근거는 없습니다.",
+        src_gr[str(last_hr)] = [f"{근거없음표지} 부문별 매출 · {[x for x in g['구조']['매출구분'] if x.get('밑값') != '판매단가'][-1]['이름']} · 매출액에서 다른 구분을 뺀 값이고, 실적이 없어 0 을 둔 구분의 매출이 함께 들어 있습니다. 이 값의 근거는 없습니다.",
                                 fin_date or val_date, 근거없음상태, None]
     put13(93, src["62"], "부문별 매출액 합계(손익계산서 매출액 일치)")
 
@@ -3630,7 +4114,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         ret_pay = _실적맵(h_periods, cn.get("퇴직급여", {p: round(tot_pay[p] * 0.08, 4) for p in h_periods}), "인건비.퇴직급여")
         dc_pay = {p: round(ret_pay[p] * 0.15, 4) for p in h_periods}
         db_pay = {p: round(ret_pay[p] - dc_pay[p], 4) for p in h_periods}
-        wages_only = {p: round(tot_pay[p] - ret_pay[p], 4) for p in h_periods}
+        wages_only = {p: round(tot_pay[p] - ret_pay[p], 6) for p in h_periods}      # 종업원급여와 같은 자릿수(6). 두 몫을 더하면 종업원급여다
         avg_wage = {p: round(wages_only[p] / max(1.0, emp_cnt[p]), 4) for p in h_periods}
 
         r_labor_sh = float(cn.get("인건비배분_노무비", 0.50))
@@ -3647,11 +4131,16 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
 
         def _까닭(*xs):
             return " ".join(x for x in xs if x) or None
+        # 7번의 실적 노무비는 종업원급여에서 세 몫을 뺀 나머지다. 몫마다 따로 반올림하면 그 잔차가 노무비로 남는다(노무비 몫이 0 이면 음수가 되어 I-08 이 막는다).
+        # 노무비 · 퇴직 · 연구개발 몫을 먼저 정하고 판관비 급여 몫이 나머지를 받는다(1.3.4)
+        labor_pt = {p: round(tot_pay[p] * r_labor_sh, 6) for p in h_periods}
+        ret_pt = {p: round(ret_pay[p] * r_sga_pay_sh, 6) for p in h_periods}
+        rd_pt = {p: round(tot_pay[p] * r_rd_pay_sh, 6) for p in h_periods}
         put13(531, tot_pay, "비용의 성격별 분류 · 종업원급여 총액")
-        put13(532, {p: round(wages_only[p] * r_sga_pay_sh, 4) for p in h_periods}, "판관비 급여 몫", 없음까닭=_까닭(share_why, ret_why))
-        put13(533, {p: round(ret_pay[p] * r_sga_pay_sh, 4) for p in h_periods}, "판관비 퇴직급여 몫", 없음까닭=_까닭(share_why, ret_why))
+        put13(532, {p: round(tot_pay[p] - labor_pt[p] - ret_pt[p] - rd_pt[p], 6) for p in h_periods}, "판관비 급여 몫", 없음까닭=_까닭(share_why, ret_why))
+        put13(533, ret_pt, "판관비 퇴직급여 몫", 없음까닭=_까닭(share_why, ret_why))
         put13(534, 0.0, "판관비 복리후생비(급여 통합)")
-        put13(535, {p: round(tot_pay[p] * r_rd_pay_sh, 4) for p in h_periods}, "연구개발 인건비 몫", 없음까닭=_까닭(share_why))
+        put13(535, rd_pt, "연구개발 인건비 몫", 없음까닭=_까닭(share_why))
         put13(538, db_pay, "퇴직급여(확정급여·본체)", 없음까닭=_까닭(dc_why, ret_why))
         put13(539, dc_pay, "퇴직급여(확정기여)", 없음까닭=_까닭(dc_why, ret_why))
         if bonus_mode != "없음":
@@ -3694,11 +4183,31 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         opex_plug_ratios.append(abs(exact_diff) / max(1.0, tot_opex[p]))
         c7_map[p] = round(c7_map[p] + exact_diff, 4)
     opex_c7_plug_ratio = max(opex_plug_ratios) if opex_plug_ratios else 0.0
+    # 1.5.0. 판매량 연동 원가율은 기준 해 단가로 묶은 매출에 곱해지므로 실적 비율도 그 매출로 나눈다(`기준단가매출`). 설계도가 판가를 움직이지 않은 회사는
+    # 매출이 곧 기준 해 단가 매출이라 그대로다
+    cost_periods_ref = [p_last] if bool((bp.get("원가설계") or {}).get("단일연도비율사용", False)) else h_periods
+    물량줄 = [cl["번호"] for cl in cost_lines_struct if cl.get("산식") == "매출액비율" and cl.get("연동기준") == "판매량" and cl["번호"] in (1, 2, 3, 5, 6)]
+    단가경로 = {}
+    for s_pr in g["구조"]["매출구분"]:
+        n_pr, spec_pr = s_pr["번호"], seg_specs_by_no[s_pr["번호"]]
+        if n_pr != 6:
+            v_pr = spec_pr["단가변동률"] if _있음(spec_pr.get("단가변동률")) else (bp.get("동인가정") or {}).get(f"구분{n_pr}_단가변동률", _기본("구분단가변동률"))
+            벌_pr = _scen_series(ax_fc, v_pr, n_detail=n_detail, tv_val=0.0)
+            if any(abs(_f(x)) > 1e-12 for s_ in 벌_pr.values() for x in s_.values()) or s_pr.get("단가경로") not in (None, "직접", "변동률"):
+                단가경로[n_pr] = 벌_pr["기준"]
+    cost_maps_all = {1: c1_map, 2: c2_map, 3: c3_map, 4: c4_map, 5: c5_map, 6: c6_map, 7: c7_map}
+    fy_h = [ax.ID[i] for i in ax.FY실적]
+    물량분모, 물량뺌, 물량율 = {}, {}, {}
+    if 물량줄 and 단가경로 and fy_h:
+        물량분모, 물량뺌 = 기준단가매출(src, g["구조"]["매출구분"], 단가경로, cost_periods_ref, fy_h[-1], p_last if p_last not in fy_h else None)
+        if 물량분모:
+            물량율 = {k: 온톨로지_하네스.pooled_cost_ratio(cost_maps_all[k], 물량분모, list(물량분모)) for k in 물량줄}
+        g.setdefault("관측", {})["물량원가분모"] = {
+            "줄": {}, "기준단가매출": 물량분모, "뺀열": 물량뺌, "기준해": fy_h[-1]}
     # 설계도가 매출액비율 원가 줄의 비율(원재료비율 따위)을 적었으면 실적 열의 성격별 나눔을 그 비율에 맞춰 다시 나눈다.
     # 나눔은 기본 몫으로 지은 것이라, 한 줄만 비율을 바꾸면 같은 원가 풀을 나눈 다른 줄(잔여 줄 4 · 7 포함)과 겹쳐 비용이 두 번 잡힌다
     cost_resplit = _원가풀다시나눔(cost_lines_struct, custom_cost_cfg, bp.get("동인가정") or {}, src["62"], h_periods,
-                                  [p_last] if bool((bp.get("원가설계") or {}).get("단일연도비율사용", False)) else h_periods,
-                                  {1: c1_map, 2: c2_map, 3: c3_map, 4: c4_map, 5: c5_map, 6: c6_map, 7: c7_map})
+                                  cost_periods_ref, cost_maps_all, 물량율)
 
     # 성격별 나눔은 설계도 몫 칸(비중 · 배분)으로 짓는다. 빠진 칸은 도구가 정한 몫이라 일곱 줄 모두 근거 없음 표지(나머지 줄이 차이를 받아 서로 묶여 있다)
     split_keys = ["원재료비중_원가내", "외주비중_원가내", "전력비중_원가내", "연구개발비중_판관내", "변동판관비중_판관내", "상각비배분_매출원가"]
@@ -3727,15 +4236,19 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     g["원천"] = src
     g["원천근거"] = src_gr
     A2근거잇기(g, 조사폴더, 평근거)
+    a2_cls = A2분류읽기(g, 조사폴더)
+    g.setdefault("소비처", {}).update(a2_cls)
 
     # 3개년 누적 풀링 원가율 (원가 합계 / 매출 합계) 기본 적용 (단일 연도 스팟 왜곡 방지)
     use_spot_cost = bool((bp.get("원가설계") or {}).get("단일연도비율사용", False))
-    cost_periods_ref = [p_last] if use_spot_cost else h_periods
     r_c1 = round(온톨로지_하네스.pooled_cost_ratio(c1_map, src["62"], cost_periods_ref), 4)
     r_c2 = round(온톨로지_하네스.pooled_cost_ratio(c2_map, src["62"], cost_periods_ref), 4)
     r_c3 = round(온톨로지_하네스.pooled_cost_ratio(c3_map, src["62"], cost_periods_ref), 4)
     r_c5 = round(온톨로지_하네스.pooled_cost_ratio(c5_map, src["62"], cost_periods_ref), 4)
     r_c6 = round(온톨로지_하네스.pooled_cost_ratio(c6_map, src["62"], cost_periods_ref), 4)
+    if 물량율:                                              # 1.5.0. 판매량 연동 줄은 기준 해 단가 매출로 나눈 비율(풀 다시 나눔 뒤의 금액으로 다시 잰다)
+        r_c1, r_c2, r_c3, r_c5, r_c6 = (round(온톨로지_하네스.pooled_cost_ratio(m_, 물량분모, list(물량분모)), 4) if k_ in 물량율 else r_
+                                        for k_, m_, r_ in ((1, c1_map, r_c1), (2, c2_map, r_c2), (3, c3_map, r_c3), (5, c5_map, r_c5), (6, c6_map, r_c6)))
 
     # 리스부채 제외(US-GAAP ASC 842 운용리스) 모드일 때는 상각 기저에서도 사용권자산(19)을 제외해 정합성을 맞춘다.
     rou_for_dep = 0.0 if lease_inc == "제외" else src["19"][p_prev]
@@ -3745,6 +4258,13 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     int_base = src["18"][p_prev] + src["81"][p_last] * ann_last * 0.5
     # 연결 무형자산 내 비상각 영업권(K-IFRS 1036·1038 및 ASC 350) 비중을 존중해 인위적 5% 상각 하한을 두지 않는다.
     amort_rate = round(min(0.55, max(0.004, src["78"][p_last] * ann_last / int_base)) if int_base > 0 and src["78"][p_last] > 0 else 0.10, 4)
+
+    # 영업비용 단일 표시(기준일 열에 매출원가 없음) 회사는 매출원가로 회전일수를 잴 수 없다. 재고는 발생원가(재고변동반영 예와 한 벌 ·
+    # 구조 금지 조합 X2), 매입채무는 재료비및경비를 회전 기준으로 고른다(가정_스키마 구조 선택지). 일수는 첫 엔진 실행의 실적 열에서 읽는다(회전일수실적)
+    단일표시 = src["63"][p_last] <= 0
+    if 단일표시:
+        g["구조"]["운전자본"].update({"재고회전기준": "발생원가", "매입채무회전기준": "재료비및경비"})
+        g["구조"]["원가"]["재고변동반영"] = "예"
 
     # 당기법인세(12·41) 배제 및 3개년 대칭 설비미지급금·미지급배당금·금융성예수금 분리 기준 365일 회전일수 산출
     capex_ap_spec = wc_cfg.get("설비미지급금", 0.0)
@@ -3757,17 +4277,24 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         div_ap_carve=div_ap_spec,
         float_liab_carve=float_liab_spec,
         flow_scale=ann_by_p,
+        class_liab_rows=[str(r) for r in 분류부채(g, "운전자본")],
     )
+    if any(any(v > 0 for v in wc_metrics[k].values()) for k in ("capex_carve_3yr", "div_carve_3yr", "float_carve_3yr")):
+        # 분리액(설비미지급금 · 미지급배당금 · 예수금)은 42 로 옮겨 218 에서 정산한다. 42 에 A2 가 다른 자리로 분류한 잔액이 있으면 섞이므로 멈춘다
+        if a2_cls.get("42", "명시적 제외") != "명시적 제외" and src["42"][p_last]:
+            raise ValueError("기타금융부채(유동 42)를 A2 가 " + a2_cls["42"] + "(으)로 분류했는데 설계도 운전자본 분리액도 이 줄에 옮겨 적습니다. 분리액을 A2 보정본에서 나눠 적고 설계도 분리액을 지우십시오.")
+        g["소비처"]["42"] = "명시적 제외"
+        src_gr["42"][0] = f"{src_gr['42'][0]} · 분류 까닭: 설비미지급금 · 미지급배당금 · 예수금 분리액을 옮겨 둔 줄이고 시점가정 218 에서 정산합니다"
     온톨로지_하네스.move_carveouts_to_excluded_row(src, h_periods, wc_metrics)
     capex_ap_carve = _f(wc_metrics["capex_carve_3yr"].get(p_last), 0.0)
     div_ap_carve = _f(wc_metrics["div_carve_3yr"].get(p_last), 0.0)
     float_liab_carve = _f(wc_metrics["float_carve_3yr"].get(p_last), 0.0)
     dso = wc_metrics["dso"]
-    dio = wc_metrics["dio"]
-    dpo = wc_metrics["dpo"]
+    dio = wc_metrics["dio"] if not 단일표시 else 0.0      # 단일 표시면 자리만 둔다. 첫 엔진 실행 뒤 회전일수실적 이 바로 채운다
+    dpo = wc_metrics["dpo"] if not 단일표시 else 0.0
     other_nwc_ratio = wc_metrics["other_nwc_ratio"]
 
-    # 5) WACC (예측기간 + 고성장 수렴 시 영구기간 분리 및 연도별 WACC 수렴)
+    # 5) WACC (예측기간 · 영구기간)
     drv = bp["동인가정"]
     # 예측 비율을 구한 정의로 다시 잰 기준일 기타 운전자본. 게이트가 원천 잔액과 견준다(분리액이 기초 잔액에 남아 있으면 어긋난다).
     wc_base_other = wc_metrics["other_nwc_raw_last"]
@@ -3891,23 +4418,13 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     elif src["99"][p_last] <= 0 and debt_last > 0:
         raise ValueError("기준일 종가가 없고 차입금이 있는 회사입니다. 할인율의 자본구조를 정할 수 없으므로 할인율.목표DE(유사기업 중앙값 등)를 적으십시오.")
     wacc_tv = dict(wacc_fc)
-    tv_beta_default = tv_spread_default = False
-    if has_separate_tv_wacc:
-        # 영구 WACC 를 따로 둘 때 비어 있는 영구 βu · 스프레드는 기본값 파일의 수렴식 · 상한(근거 없음)
-        if _있음(w_in.get("영구베타u")):
-            wacc_tv["베타u"] = _base_f(w_in["영구베타u"])
-        else:
-            cv = _기본("영구베타수렴")
-            wacc_tv["베타u"] = round(cv["중심"] + (wacc_fc["베타u"] - cv["중심"]) * cv["남김"], 3) if wacc_fc["베타u"] > cv["문턱"] else wacc_fc["베타u"]
-            tv_beta_default = True
-        if _있음(w_in.get("영구스프레드")):
-            wacc_tv["스프레드"] = _base_f(w_in["영구스프레드"]) + 부도_v
-        else:
-            cap = float(_기본("영구스프레드상한"))
-            wacc_tv["스프레드"] = min(spread_gov, cap) + 부도_v
-            tv_spread_default = True
-        if w_in.get("영구DE") is not None:
-            wacc_tv["DE"] = _base_f(w_in["영구DE"])
+    # 영구기간. 베타 · 부채비율은 뒤의 `영구베타맞추기` 가 규칙으로 채운다. 스프레드는 적지 않으면 예측기간과 같다
+    if _있음(w_in.get("영구베타u")):
+        wacc_tv["베타u"] = _base_f(w_in["영구베타u"])
+    if _있음(w_in.get("영구스프레드")):
+        wacc_tv["스프레드"] = _base_f(w_in["영구스프레드"]) + 부도_v
+    if w_in.get("영구DE") is not None:
+        wacc_tv["DE"] = _base_f(w_in["영구DE"])
     g["WACC"] = {"예측기간": wacc_fc, "영구기간": wacc_tv}
 
     tax_law_reason = (
@@ -3915,7 +4432,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         if curr == "KRW"
         else "미국 연방 법인세율(26 U.S.C. Section 11(b) 21%) 및 주 법인세(연차보고서 법인세 주석 세율 조정표) 합산 법정 한계세율 적용"
     )
-    beta_note = f"예측 βu {wacc_fc['베타u']:.2f}" + (f" · 영구 수렴 βu {wacc_tv['베타u']:.2f}" if has_separate_tv_wacc else "")
+    beta_note = f"예측 βu {wacc_fc['베타u']:.2f}" + (f" · 영구 βu {wacc_tv['베타u']:.2f}" if _있음(w_in.get("영구베타u")) else "")
     cash_note = ""
     if beta_cash_flag:
         표식글 = "" if beta_cash_src == "베타출처 글의 낱말" else " " + 자체검사.현금보정표식["후" if beta_cash_flag == "보정됨" else "전"]
@@ -3927,9 +4444,16 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     _wacc_이름 = {"7": "무위험이자율", "101": "국채 수익률", "102": "국가 부도스프레드", "103": "성숙시장 위험프리미엄", "104": "국가위험프리미엄", "105": "규모프리미엄", "10": "무차입베타",
                  "11": "현금비중", "13": "법정 한계세율", "14": "목표 자본구조", "21": "신용스프레드"}
 
+    def _자료날(글):
+        import 기준일 as _기                                   # noqa: PLC0415
+        일 = _기.자료날짜(글)
+        return 일 if 일 and len(일) == 10 and 일 <= val_date else val_date
+
     def _w칸(번: str, 출처글, 표지: str, 값글: str):
         """할인율 칸의 근거 넷. 표지는 설계도 출처 글이 정한다(`_설계도표지`). 출처 글이 없으면 근거 없음 표지(레터 부록)."""
         t, 글 = _설계도표지(출처글, 표지, _wacc_이름[번])
+        if t != 근거없음표지 and 번 in ("7", "101", "102", "103", "104"):      # 1.4.0. 다모다란 표처럼 앞선 달의 자료는 근거 글이 밝힌 그 날짜를 적는다(평가기준일로 찍지 않는다)
+            return [f"{t} {글}", _자료날(글), "확인완료", 값글]
         if t == 근거없음표지:
             return [f"{근거없음표지} {_wacc_이름[번]} {값글.split(' · ')[0]}. {글}", val_date, 근거없음상태, 값글]
         return [f"{t} {글}", val_date, "확인완료", 값글]
@@ -3956,7 +4480,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         부도_note = f"[관측] {부도_시장}" if 부도_시장 else None
     g["WACC근거"] = {
         **({"101": _w칸("101", _출처("Rf출처", "무위험이자율 (국고채 10년)", wacc_fc.get("국채수익률")), "[관측]", f"{wacc_fc['국채수익률']*100:.3f}% · 무위험이자율 = 국채 − 부도스프레드"),
-            "102": ([부도_note, val_date, "확인완료", f"{부도_v*100:.3f}%"] if 부도_note else _w칸("102", None, "[관측]", f"{부도_v*100:.3f}%"))} if rf_net else
+            "102": ([부도_note, _자료날(부도_note), "확인완료", f"{부도_v*100:.3f}%"] if 부도_note else _w칸("102", None, "[관측]", f"{부도_v*100:.3f}%"))} if rf_net else
            {"7": _w칸("7", w_in.get("Rf출처"), "[관측]", f"{wacc_fc['Rf']*100:.2f}%")}),
         "103": _w칸("103", _출처("성숙시장프리미엄출처", "성숙시장 위험프리미엄", wacc_fc["성숙시장프리미엄"]), "[관측]", f"{wacc_fc['성숙시장프리미엄']*100:.2f}%"),
         "104": _w칸("104", _출처("국가위험프리미엄출처", "국가위험프리미엄 (CRP)", wacc_fc["국가위험프리미엄"]), "[관측]", f"{wacc_fc['국가위험프리미엄']*100:.2f}%"),
@@ -3973,16 +4497,6 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     for 번, 키 in wacc_dflt.items():
         값글 = g["WACC근거"][번][3]
         g["WACC근거"][번] = [f"{기본값표지} {_wacc_이름[번]} {값글}. {_기본근거(키)}", val_date, 기본값상태, 값글]
-    # 영구 WACC 를 따로 둘 때 영구 βu · 스프레드를 기본값으로 정했으면 그 칸(10 · 21)의 첫 칸을 표지로 시작하게 다시 쓴다(레터 부록이 읽는다)
-    for 번, 쓴, 키, 이름, 영구글 in (("10", tv_beta_default, "영구베타수렴", "영구 무차입베타", f"{wacc_tv['베타u']:.3f}"),
-                                ("21", tv_spread_default, "영구스프레드상한", "영구 신용스프레드", f"{wacc_tv['스프레드']*100:.2f}%p")):
-        if not 쓴:
-            continue
-        예전 = g["WACC근거"][번]
-        if str(예전[0]).startswith(기본값표지):
-            예전[0] = f"{예전[0]} 영구기간 값도 기본값입니다. {이름} {영구글}(사전컴파일기본값.json 「{키}」)"
-        else:
-            g["WACC근거"][번] = [f"{기본값표지} {이름} {영구글}. {_기본근거(키)} 예측기간 값의 출처: {예전[0]}", val_date, 기본값상태, 예전[3]]
 
     # 6) Sheet 12 가정 · 표 · 시점가정 조립
     assump: dict = {}
@@ -4023,7 +4537,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     need_vol_193 = (pay_method == "인원" and emp_path == "물량연동")
 
     # Compute segment weights summing to exact 1.000000 across active segments 1..5
-    idx_segs = sorted(s["번호"] for s in g["구조"]["매출구분"] if s["번호"] < 6 and s["경로"] != "합계")
+    idx_segs = sorted(s["번호"] for s in g["구조"]["매출구분"] if s["번호"] < 6 and s["경로"] != "합계" and s.get("밑값") != "판매단가")
     seg_weights: dict[int, float] = {}
     if idx_segs:
         raw_w = {sno: max(0.001, _f(seg_specs_by_no[sno].get("원가가중"), src[str(85 + sno)][p_last])) for sno in idx_segs}
@@ -4031,6 +4545,10 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         seg_weights = {sno: round(raw_w[sno] / w_sum, 6) for sno in idx_segs}
         top_s = max(idx_segs, key=lambda k: seg_weights[k])
         seg_weights[top_s] = round(seg_weights[top_s] + (1.0 - sum(seg_weights.values())), 6)
+    for s in g["구조"]["매출구분"]:                             # 새 구분의 가중은 더하는 몫이다(합 1 밖 · 엔진 `_가중확인`). 단위당 원가가 기존 매출과 같다고 본 매출 비
+        if s.get("밑값") == "판매단가":
+            새spec = seg_specs_by_no[s["번호"]]
+            seg_weights[s["번호"]] = round(_f(새spec.get("원가가중"), _f(새spec.get("기준판매량")) * _f(새spec.get("기준판매단가"), 1.0) / rev_last), 6)
 
     # Wire each segment 1..6
     for sno in (1, 2, 3, 4, 5, 6):
@@ -4101,6 +4619,9 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
             else:                                     # 지수 1.0 기준과 부문 매출 비중 가중치(판매량은 실적)
                 gr_map[str(b_no + 7)] = ["[계산]", val_date, f"{nm} 기준기간 실적(지수 1.0 · 가중치 {seg_weights.get(sno, 1.0)*100:.1f}%)",
                                          f"{filing_label} 부문 실적을 기준기간으로 두고 지수 1.0 과 부문 매출 비중 가중치를 셈했습니다."]
+            if s_decl.get("밑값") == "판매단가":
+                sg[str(560 + sno)] = float(raw_spec.get("기준판매단가", 1.0))
+                gr설계도(str(560 + sno), _설계도근거(raw_spec.get("기준판매단가근거"), raw_spec.get("근거")), f"{nm} 기준 판매단가")
             sg[str(b_no + 2)] = float(raw_spec.get("단위산출량증가율", 0.0))
             gr_map[str(b_no + 2)] = ["[계산]", val_date, f"{nm} 단위산출량 증가율", "동일 단위당 물리적 산출 계수입니다."]
 
@@ -4204,8 +4725,11 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         # 주 산식과 보조 산식(설계도 원가줄설계.k.보조산식)이 읽는 칸을 모두 채운다. 보조 산식이 있으면 비중 7k4 는 설계도 보조비중(판단 값)이다
         c_sub = cl.get("보조산식", "없음") or "없음"
         c_formulas = [c_formula] + ([c_sub] if c_sub != "없음" else [])
+        if _있음(c_ov.get("역전까닭")):                          # 1.5.0. 원가율 순서(비관 ≥ 기준 ≥ 낙관)를 일부러 뒤집은 까닭(자체검사 102 · 레터 「평가의 한계」)
+            g.setdefault("관측", {}).setdefault("원가역전까닭", {})[str(ratio_row)] = _to_hapsyoche(c_ov["역전까닭"])
         if "매출액비율" in c_formulas:
-            default_r_spec = {"비관": round(r_ck + 0.01, 4), "기준": r_ck, "낙관": round(max(0.005, r_ck - 0.01), 4)} if cno == 1 else r_ck
+            # 실적이 없는 줄(0)에는 기본 폭을 얹지 않는다(쓰지 않는 비용이 시나리오를 가르지 않게)
+            default_r_spec = {"비관": round(r_ck + 0.01, 4), "기준": r_ck, "낙관": round(max(0.005, r_ck - 0.01), 4)} if cno == 1 and r_ck > 0 else r_ck
             r_spec = c_ov.get("비율", drv.get(drv_cost_keys.get(cno, ""), drv.get(f"원가줄{cno}_비율", default_r_spec)))
             tv_r_ov = c_ov.get("영구비율")
             ck_key = next((k for k in (drv_cost_keys.get(cno, ""), f"원가줄{cno}_비율") if k and k in drv), None)
@@ -4213,8 +4737,15 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
                 set12설계도(ratio_row, r_spec, "비관높음" if cno != 5 else "무방향",
                            _설계도근거(c_ov.get("근거"), drv.get(ck_key + "근거") if ck_key else None), f"{cl['이름']} 원가율", tv_override=tv_r_ov)
             else:
-                set12(ratio_row, r_spec, "비관높음" if cno != 5 else "무방향", "[계산]", f"{pool_lbl} {r_ck*100:.1f}% 기반",
-                      f"{filing_label} 실적의 {cl['이름']} ÷ 매출({pool_lbl}) 원가율입니다.", tv_override=tv_r_ov)
+                if cno in 물량율:                            # 1.5.0. 분모를 밝힌다(뺀 해와 까닭도). 도구가 셈한 줄만 전후를 남긴다(레터의 「판매단가를 묶은 값」 이 읽는다)
+                    g["관측"]["물량원가분모"]["줄"][str(ratio_row)] = {
+                        "매출로나눈비율": round(온톨로지_하네스.pooled_cost_ratio(cmap_k, src["62"], cost_periods_ref), 4), "비율": r_ck}
+                    r_why = (f"{filing_label} 실적의 {cl['이름']} ÷ {_기간말(fy_h[-1])} 판매단가로 다시 잰 매출({' · '.join(_기간말(c_) for c_ in 물량분모)} 합) 원가율입니다. 판매량을 따라가는 원가라 판매단가가 오르내린 몫을 매출에서 뺐습니다."
+                             + (f" {' · '.join(_기간말(c_) for c_ in 물량뺌)}은 판매량을 알 수 없어 뺐습니다." if 물량뺌 else ""))
+                    set12(ratio_row, r_spec, "비관높음" if cno != 5 else "무방향", "[계산]", f"기준 해 단가 매출 대비 {r_ck*100:.1f}% 기반", r_why, tv_override=tv_r_ov)
+                else:
+                    set12(ratio_row, r_spec, "비관높음" if cno != 5 else "무방향", "[계산]", f"{pool_lbl} {r_ck*100:.1f}% 기반",
+                          f"{filing_label} 실적의 {cl['이름']} ÷ 매출({pool_lbl}) 원가율입니다.", tv_override=tv_r_ov)
         elif c_formula == "물량단위원가":
             set12_unused(ratio_row, f"{cl['이름']}은 기준 금액(A-7{cno}5) × 전사 실질 판매량지수(4번 매출 계산 시트) × 단위원가 변동률(A-7{cno}2)로 산정")
         elif c_formula == "물가연동":
@@ -4356,7 +4887,11 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     if projs_in:
         for idx_p, pr in enumerate(projs_in[:6], start=1):
             p_no = int(pr.get("번호", idx_p))
-            set12설계도(860 + p_no, pr["연도별투자액"], "비관낮음", pr.get("근거"), f"{pr.get('이름','증설 프로젝트')} CAPEX", "[공시]", include_tv=False)
+            액 = pr["연도별투자액"]
+            if isinstance(액, dict):                         # 적지 않은 해는 투자 0 이다(앞 해 금액을 뒤 해로 늘리지 않는다. 1.3.3)
+                채 = lambda d: {c: d.get(c) or 0.0 for c in ax_fc} if isinstance(d, dict) else d      # noqa: E731
+                액 = {s: 채(d) for s, d in 액.items()} if any(s in 액 for s in ("비관", "기준", "낙관")) else 채(액)
+            set12설계도(860 + p_no, 액, "비관낮음", pr.get("근거"), f"{pr.get('이름','증설 프로젝트')} CAPEX", "[공시]", include_tv=False)
             tables_map[str(870 + p_no)] = {"리드타임": int(_f(pr.get("리드타임"), 1))}
 
     if growth_rule == "매출자본비율":
@@ -4368,6 +4903,14 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
             set12(859, stc_v, "비관낮음", 기본값표지, f"Sales-to-Capital {stc_v:.2f}배(기본값)", _기본근거("매출자본비율"), include_tv=False)
         if growth_rule_note and isinstance(gr_map.get("859"), list) and len(gr_map["859"]) >= 4:
             gr_map["859"][3] = ((gr_map["859"][3] or "") + " " + growth_rule_note).strip()
+        # 1.3.3. 판가가 움직이는 회사는 물량이 는 몫에만 성장 투자를 세운다(명목이면 판가가 내리는 해에 투자가 사라진다)
+        움직 = any(s.get("단가경로") in ("수렴", "연동") for s in g["구조"]["매출구분"]) or any(
+            abs(_f(v)) > 1e-9 for s in g["구조"]["매출구분"] for 벌 in (assump.get(str(SEG_PRC_ROW[s["번호"]] if s["경로"] == "증가율" else 603 + 10 * s["번호"])) or {}).values()
+            for c, v in (벌 or {}).items() if c != "TV")
+        대상 = inv_cfg.get("성장대상") or ("불변가격" if 움직 else "명목")
+        if 대상 != "명목":
+            g["구조"]["투자"]["성장대상"] = 대상
+            gr_map["859"][3] = ((gr_map["859"][3] or "") + " 판매단가가 움직이는 회사라 성장 투자는 판매단가를 뺀 매출(물량)이 는 몫에 셈했습니다.").strip()
 
     if rd_cap_flag == "예":
         rd_life = int(inv_cfg.get("연구자산상각연수", 4))
@@ -4403,6 +4946,30 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         set12설계도(200, inv_credit_r, "무방향", tax_cfg.get("투자세액공제율근거"), f"투자세액공제율 {inv_credit_r*100:.1f}%", "[법령]", tv_override=0.0 if credit_carry != "예" else inv_credit_r)
     else:
         set12(200, inv_credit_r, "무방향", "[판단]", f"투자세액공제율 {inv_credit_r*100:.1f}%", "설계도에 투자세액공제가 없어 반영하지 않았습니다(0%).", tv_override=0.0 if credit_carry != "예" else inv_credit_r)
+    # 1.3.3. 공시된 세액공제를 받는 칸. 금액 길(940 · 그밖의공제액)과 연구개발 가름 길(942 · 943 · 자산군 선언이 있어야 한다)
+    세구 = g["구조"]["법인세"]
+    if _있음(tax_cfg.get("그밖의공제액")):
+        세구["그밖의공제"] = "예"
+        set12설계도(940, tax_cfg["그밖의공제액"], "비관낮음", tax_cfg.get("그밖의공제액근거"), "그 밖의 세액공제 발생액", "[공시]", include_tv=False)
+        if ax.잔여 is not None:                              # 940 은 열의 금액이다. 한 해 금액을 잔여 기간 열에는 그 기간 몫만 싣는다(160 과 같다)
+            for 벌 in assump["940"].values():
+                벌[ax.ID[ax.잔여]] = round(벌[ax.ID[ax.잔여]] * ax.열[ax.잔여].년, 4)
+    if tax_cfg.get("공제구분") == "가름":
+        if not inv_cfg.get("자산군"):
+            raise ValueError("세금.공제구분 = 가름 은 투자설계.자산군 선언이 있어야 섭니다. 자산군을 못 가르면 세금.그밖의공제액 에 연도별 금액과 근거를 적으십시오.")
+        세구["공제구분"] = "가름"
+        rd_r = tax_cfg.get("연구개발매출비율", round(src["536"][p_last] / rev_last, 4) if "536" in src else 0.0)
+        set12계산(942, tax_cfg, "연구개발매출비율", rd_r, "무방향", "연구개발비 매출 비율", f"연구개발비 ÷ 매출 {_base_f(rd_r)*100:.1f}%", f"{filing_label} 연구개발비 ÷ 매출 실적 비율입니다.")
+        set12설계도(943, tax_cfg.get("연구개발공제율", 0.0), "비관낮음", tax_cfg.get("연구개발공제율근거"), "연구개발 세액공제율", "[법령]")
+        if tax_cfg.get("연구개발공제한도"):
+            세구["연구개발공제한도"] = tax_cfg["연구개발공제한도"]
+    if _있음(tax_cfg.get("영구공제")):                          # 기본은 예측기간만. 영구 반영은 법령 기한을 확인한 사람이 고른다
+        세구["영구공제"] = tax_cfg["영구공제"]
+    if inv_cfg.get("자산군"):
+        g["구조"]["투자"]["자산군"] = [{"번호": int(x["번호"]), "이름": _clean_text(x.get("이름", "")), "공제대상": "아니오" if x.get("공제대상") in (False, "아니오") else "예"}
+                                for x in inv_cfg["자산군"]]
+        tables_map["870"] = {f"비중{int(x['번호'])}": float(x.get("비중", 0.0)) for x in inv_cfg["자산군"]}
+        gr설계도("870", inv_cfg.get("자산군근거"), "유지 투자의 자산군 비중")
     set12(204, 0.0, "무방향", "[계산]", "이월결손금 법인세효과 초기값", "1차 영업이익 산출 후 법정 한도(대기업·미국 80%, 국내 중소 100%)와 한계세율을 곱한 세액절감 효과로 정밀 갱신합니다.", tv_override=0.0, include_tv=True)
 
     g["가정"] = assump
@@ -4426,10 +4993,8 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     if src["110"][p_last] > 0 and diluted_add > 0 and not meta_in.get("희석주식_전환외스톡옵션확인"):
         raise ValueError("상호배타 위반: 전환금융부채(H-110) 차감과 희석주식수(956) 가산을 동시에 넣었습니다.")
 
-    # 국세 법인세율(지방소득세 10% 부가분 제외)에서 조세특례제한법 제132조제1항 법인세 최저한세율(대기업 최대 17%, 중소기업 7%)을 차감해 세액공제 한도율을 산정한다.
-    nat_tax_rate = round(tax_rate / 1.1, 5) if curr == "KRW" else tax_rate
-    min_tax_rate = (0.07 if is_sme else 0.17) if curr == "KRW" else 0.15
-    sg["208"] = round(float(tax_cfg.get("세액공제한도율", max(0.02, nat_tax_rate - min_tax_rate))), 4)
+    # 세액공제 한도율(208). 자리만 두고, 영구기간 과세표준이 선 뒤 `한계세율.결과한도율` 이 구간별 평균세율 − 최저한세율로 채운다(셈은 그 도구 한 곳)
+    sg["208"] = float(tax_cfg.get("세액공제한도율", 0.0))
     if credit_carry == "예":
         sg["941"] = round(_f(tax_cfg.get("이월세액공제기초"), 0.0), 2)
         gr설계도("941", tax_cfg.get("이월세액공제기초근거"), f"이월세액공제 기초 {sg['941']:,.1f}{unit_amt}", "[공시]")
@@ -4513,7 +5078,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
             {"번호": c_cv, "전환가": cv.get("전환가"), "출처": cv.get("출처")})
 
     sg["956"] = diluted_add
-    sg["213"] = {"비관": last_opm, "기준": last_opm, "낙관": last_opm}
+    sg["213"] = {"비관": None, "기준": None, "낙관": None}      # 대조 기준값. 바깥 근거가 있을 때만 아래에서 채운다(엔진 결과를 옮기지 않는다)
     sg["950"] = -0.20
     sg["951"] = 0.70
     g["시점가정"] = sg
@@ -4526,8 +5091,17 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         "기초잔액": nol_bal,
     }
 
+    if not _있음(w_in.get("영구베타u")):
+        영구베타맞추기(g, 조사폴더, w_in)
     hist_opms = [round(src["66"][p] / max(1.0, src["62"][p]), 4) for p in h_periods]
     R_pre = dcf엔진.계산(g, "기준")
+    if 단일표시:
+        dio, dpo = 회전일수실적(R_pre, "22", "11", h_periods, "재고자산"), 회전일수실적(R_pre, "23", "12", h_periods, "매입채무")
+        set12계산(182, drv, "재고자산회전일수", drv.get("재고자산회전일수", dio), "무방향", "재고자산 회전일수", f"3개년 중앙값 {dio:.1f}일",
+                "재고자산 ÷ 발생원가(원가 줄 · 인건비 · 상각 합) × 365(3개년 중앙값) 반영. 매출원가를 따로 표시하지 않는 회사입니다.")
+        set12계산(186, drv, "매입채무회전일수", drv.get("매입채무회전일수", dpo), "무방향", "매입채무 회전일수", f"3개년 중앙값 {dpo:.1f}일",
+                "매입채무 ÷ 재료비 및 경비(원가 줄 합) × 365(3개년 중앙값) 반영. 매출원가를 따로 표시하지 않는 회사입니다.")
+        R_pre = dcf엔진.계산(g, "기준")
 
     # Refine KR statutory marginal tax rate using forecast/terminal taxable operating profit & forecast start date
     if curr == "KRW" and not w_in.get("한계세율_고정"):
@@ -4546,11 +5120,20 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
                     tax_tag, tax_why = "[법령]", tax_law_reason
                     set12(196, tax_rate, "무방향", tax_tag, f"한계세율 {tax_rate*100:.2f}%", tax_why)
                     sg["217"] = {"비관": tax_rate, "기준": tax_rate, "낙관": tax_rate}
-                    nat_tax_rate = round(tax_rate / 1.1, 5)
-                    sg["208"] = round(float(tax_cfg.get("세액공제한도율", max(0.02, nat_tax_rate - min_tax_rate))), 4)
                     R_pre = dcf엔진.계산(g, "기준")
         except Exception:
             pass
+
+    import 한계세율 as _세액공제                             # noqa: PLC0415
+    한도 = {"한도율": sg["208"], "글": tax_cfg.get("세액공제한도율근거") or "설계도가 적은 한도율입니다"}
+
+    def _한도율채움():
+        """208 을 지금 가정의 영업이익으로 다시 셈하고 엔진 결과를 돌려준다. 설계도가 한도율을 적었으면 그 값 그대로."""
+        if "세액공제한도율" not in tax_cfg:
+            한도.update(_세액공제.결과한도율(dcf엔진.계산(g, "기준"), val_date, scale, curr, is_sme))
+            sg["208"] = round(한도["한도율"], 4)
+        return dcf엔진.계산(g, "기준")
+    R_pre = _한도율채움()
 
     # 1.3.1 D5. 설비투자 수준(`설비수준짓기`). 예측 CAPEX ÷ 매출이 실적 범위를 크게 벗어나면 유지 CAPEX 를 매출과 함께 움직이는 규칙 값으로.
     # 감가상각이 원가 · 이익률에 들어가므로 목표 영업이익률 맞춤 앞에 둔다
@@ -4563,10 +5146,22 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     긴이 = 판가긴이력읽기(조사폴더)
     if 긴이:
         g.setdefault("관측", {})["판가긴이력"] = {"원천": 긴이["원천"], "해": {str(y): round(v, 12) for y, v in sorted(긴이["해"].items())}}
+    # 1.3.3. 회사 전망 처분을 가정으로 옮기고, 닿은 칸의 값을 규칙(누적 폭 · 목표 이익률)이 돌기 전에 찍는다. 뒤에 덮이면 자체검사 85 가 알린다
+    if bp.get("계획조정"):
+        g.setdefault("관측", {})["계획조정"] = copy.deepcopy(bp["계획조정"])
+        for x in g["관측"]["계획조정"]:
+            if x.get("처분") and g["메타"].get("모드") == "투자자":
+                x.setdefault("누가", "AI 대리")
+        본선넘김.값찍기(g)
+    if _있음(bp.get("매출구분합친까닭")):
+        g.setdefault("관측", {}).setdefault("매출스트림", {})["합친까닭"] = _clean_text(bp["매출구분합친까닭"])
     # 1.3.1 D5 안A. 결합 분위(판단 모형 M-결합분위)가 크기를 바꿀 설계도 매출 축 편차를 누적 폭이 좁히기 전에 남긴다
     결합분위설계(g)
+    if drv.get("누적폭예외"):                                # 1.3.3. 이력 폭으로 좁히지 않을 시나리오 · 열(까닭과 함께)
+        g.setdefault("관측", {})["누적폭예외"] = copy.deepcopy(drv["누적폭예외"])
     # 1.3.1 D3. 시나리오 축 끝의 누적 폭(`누적폭짓기`). 목표 영업이익률 맞춤 앞에 둔다(맞춤이 다시 지은 매출 경로 위에서 원가율을 맞춘다)
-    nj_rec = 누적폭짓기(g, os.path.join(os.path.dirname(os.path.abspath(조사폴더)), "가정.json") if 조사폴더 else None)
+    nj_rec = 누적폭짓기(g, os.path.join(os.path.dirname(os.path.abspath(조사폴더)), "가정.json") if 조사폴더 else None,
+                      뺄구분=[int(x["번호"]) for x in 다리구분])
     if nj_rec and nj_rec.get("다시지음"):
         nj_txt = 누적폭글(nj_rec)
         for r_nj in nj_rec["줄"]:
@@ -4579,10 +5174,15 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     margin_target_meta = {}
     tgt_cfg = drv.get("목표영업이익률")
     if isinstance(tgt_cfg, dict):
-        tgt_rows = [ck for ck in ("84", "80", "116") if ck in assump and (gr_map.get(ck) or [""])[0] != "미사용" and isinstance(assump[ck].get("기준"), dict)]
-        if not tgt_rows:
-            raise ValueError("목표영업이익률을 선언했지만 조정할 매출액비율 원가 줄이 없습니다.")
-        ck_t = tgt_rows[0]
+        # 1.5.0. 목표 영업이익률은 판가 길, 인원 길 차례로 맞추고 남은 차이는 결과 이익률로 둔다(`목표범위맞춤` 방식 인원). 변동 원가율은 옮기지 않는다
+        인율 = 인건비율이력읽기(조사폴더, src, fy_h) if pay_method != "미분리" else None
+        if 인율:
+            g.setdefault("관측", {})["인건비율이력"] = 인율
+        tgt_rows = 맞춤대표후보(g, gr_map)
+        새길 = (_기본("목표이익률맞춤") or {}).get("방식") == "인원"
+        if not tgt_rows and not 새길:
+            raise ValueError("목표영업이익률을 선언했지만 조정할 매출액비율 원가 줄이 없습니다(실적이 전 기간 0 인 줄은 쓰지 않습니다).")
+        ck_t = tgt_rows[0] if tgt_rows else []
         # 1.3.1 D2. 맞춤 방식(`사전컴파일기본값.json` 「목표이익률맞춤」). 기존 설계는 맞춤 줄 하나(ck_t · 외주 · 원재료 · 변동판관비 차례)가
         # 차를 모두 받는다. 한줄 = 그 셈을 먼저 하고, 맞춘 줄이 어느 시나리오 · 열에서든 실적 풀링 원가율(자체검사.원가줄실적율)의
         # [원가줄실적대비하한(판단경보문턱.json · R-212 와 같은 문턱), 실적대비상한] 배 밖으로 나가면 매출액비율 원가 줄 전부가 열마다 지금 원가율
@@ -4592,11 +5192,16 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         # 비용 줄의 시나리오 순서(비관 원가율 ≥ 기준 ≥ 낙관)를 맞춤이 깨지 않게 묶는다(기본). 묶여서 목표에 못 닿으면 멈추지 않고 `순서묶음` 에
         # 남기고 진단 · 자체검사 99 가 경보와 사람 문항으로 올린다. 설계도 동인가정.목표영업이익률순서 = 목표우선 이면 묶지 않는다(사람 판단)
         tgt_order = drv.get("목표영업이익률순서") or "묶음"
-        tgt_pg = {}
-        tgt_res, tgt_fit, tgt_out = 목표범위맞춤(g, tgt_cfg, ck_t, tgt_order, 근=gr_map, 판가기록=tgt_pg)
+        tgt_pg, tgt_emp = {}, {}
+        tgt_res, tgt_fit, tgt_out = 목표범위맞춤(g, tgt_cfg, ck_t, tgt_order, 근=gr_map, 판가기록=tgt_pg, 인원기록=tgt_emp)
         margin_target_meta.update(tgt_res)
         margin_target_meta["순서"] = tgt_order
-        margin_target_meta["조정줄"] = ck_t
+        if 새길:
+            margin_target_meta["길"] = "판가" if tgt_pg.get("씀") else "인원" if tgt_emp.get("씀") else "결과"
+            if tgt_emp:
+                margin_target_meta["인원"] = tgt_emp
+        if not 새길 or (tgt_pg.get("씀") and ck_t):
+            margin_target_meta["조정줄"] = ck_t
         if tgt_pg.get("줄"):                                  # 1.3.1 D6. 판가 길 기록(씀이면 판가 줄이 목표를 받았다 · 아니면 원가율 길로 간 까닭)
             margin_target_meta["판가"] = tgt_pg
         if isinstance(tgt_fit, list):
@@ -4614,9 +5219,13 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
                     gr_map[r_pg][3] = (f"{gr_map[r_pg][3] or ''} " + _to_hapsyoche(
                         "장기 목표 영업이익률 " + " · ".join(f"{sc_t} {float(tgt_cfg[sc_t])*100:.1f}%" for sc_t in ("비관", "기준", "낙관"))
                         + f"({근_tg or '설계도 판단'}). " + tgt_pg["글"])).strip()
+        elif 새길:
+            pass                                             # 501 근거 글은 남은 기록(목표 · 결과)으로 맨 끝에 붙인다(`인원근거`)
         else:
             for r_tg in 줄목록(tgt_fit):
                 dir_decl[r_tg] = _infer_direction(assump[r_tg], "비관높음")
+            if t_tg != 근거없음표지:                          # 1.3.3. 목표에 맞추려고 되푼 비율이라 공시 접수번호가 있는 근거여도 [공시] 를 달지 않는다
+                t_tg = "[판단]"
             gr_map[ck_t] = [t_tg, val_date, "장기 목표 영업이익률 " + " · ".join(f"{sc_t} {float(tgt_cfg[sc_t])*100:.1f}%" for sc_t in ("비관", "기준", "낙관")), _to_hapsyoche(근_tg)]
         묶음글 = [margin_target_meta[s]["순서묶음"]["글"] for s in ("비관", "낙관") if "순서묶음" in margin_target_meta[s]]
         if 묶음글:
@@ -4639,14 +5248,16 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     rem_cfg = drv.get("잔여기간영업이익률")
     rem_meta = {}
     if (isinstance(rem_cfg, dict) and rem_cfg) or (not isinstance(rem_cfg, dict) and _있음(rem_cfg)):
-        ck_r = margin_target_meta.get("조정줄") or next((ck for ck in ("84", "80", "116") if ck in assump and (gr_map.get(ck) or [""])[0] != "미사용"
-                                                       and isinstance(assump[ck].get("기준"), dict)), None)
+        ck_r = margin_target_meta.get("조정줄") or next(iter(맞춤대표후보(g, gr_map)), None)
+        rem_new = (_기본("목표이익률맞춤") or {}).get("방식") == "인원"
         if not ck_r:
-            raise ValueError("잔여기간영업이익률을 적었지만 조정할 매출액비율 원가 줄이 없습니다.")
+            raise ValueError("잔여기간영업이익률을 적었지만 조정할 매출액비율 원가 줄이 없습니다(실적이 전 기간 0 인 줄은 쓰지 않습니다).")
         rem_tgt, rem_why = 잔여목표풀기(rem_cfg, g, 조사폴더)
-        rem_meta = 잔여이익률맞춤(g, rem_tgt, ck_r)
+        rem_meta, rem_base = 잔여길맞춤(g, rem_tgt, ck_r, margin_target_meta.get("길") == "판가") if rem_new else (잔여이익률맞춤(g, rem_tgt, ck_r), False)
         if rem_meta:
-            rem_meta.update({"조정줄": ck_r, "설계도": rem_cfg, "근거": rem_why})
+            rem_meta.update({"조정줄": ck_r, "설계도": rem_cfg, "근거": rem_why, "기준만": rem_base})
+            if rem_base:
+                rem_why += ". 기준 시나리오에서 맞추고 원가율이 옮긴 폭을 세 시나리오에 똑같이 썼다"
             gr_map.setdefault(ck_r, ["[판단]", val_date, "", ""])
             gr_map[ck_r][3] = ((gr_map[ck_r][3] or "") + " 잔여 기간 영업이익률: " + _clean_text(
                 f"{rem_why}. {원가율이름(g, ck_r)}의 잔여 열({rem_meta['기준']['열']})만 " + " · ".join(
@@ -4659,25 +5270,27 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     alt_norm_opm = computed_cycle_opm if computed_cycle_opm is not None else drv.get("정상화영업이익률")
     struct_margin_addon = float(drv.get("구조적마진가산", 0.0))
     struct_margin_reason = _clean_text(drv.get("구조적마진가산근거", ""))
-    if ("M1_경기순환" in ont["보조표지"]) and (alt_norm_opm is not None):
+    # 1.5.0. 목표 영업이익률을 적은 회사는 판가 · 인원 길과 결과 이익률이 영구 이익률을 정한다. 변동 원가율로 다시 맞추지 않는다
+    if ("M1_경기순환" in ont["보조표지"]) and (alt_norm_opm is not None) and not margin_target_meta.get("길"):
         target_tv_opm = _base_f(alt_norm_opm) + struct_margin_addon
         cur_tv_opm_0 = _f(R_pre["요약"].get("영구기간영업이익률"), hist_opms[-1])
         if cur_tv_opm_0 > target_tv_opm + 0.004:
             dm_need = cur_tv_opm_0 - target_tv_opm
-            for ck_tv in ("84", "80", "116"):
-                if ck_tv in assump and isinstance(assump[ck_tv].get("기준"), dict) and assump[ck_tv]["기준"].get("TV") is not None:
-                    if (gr_map.get(ck_tv) or [""])[0] != "미사용":
-                        for sc_tv in ("비관", "기준", "낙관"):
-                            cur_c_tv = _f(assump[ck_tv][sc_tv].get("TV"), 0.0)
-                            assump[ck_tv][sc_tv]["TV"] = round(min(0.92, max(0.005, cur_c_tv + dm_need)), 5)
-                        dir_decl[ck_tv] = _infer_direction(assump[ck_tv], "비관높음")
-                        break
+            for ck_tv in 맞춤대표후보(g, gr_map):
+                if assump[ck_tv]["기준"].get("TV") is not None:
+                    for sc_tv in ("비관", "기준", "낙관"):
+                        cur_c_tv = _f(assump[ck_tv][sc_tv].get("TV"), 0.0)
+                        assump[ck_tv][sc_tv]["TV"] = round(min(0.92, max(0.005, cur_c_tv + dm_need)), 5)
+                    dir_decl[ck_tv] = _infer_direction(assump[ck_tv], "비관높음")
+                    break
             R_pre = dcf엔진.계산(g, "기준")
 
     if margin_target_meta or rem_meta:
         # 맞춤을 가정에 남긴다. 원가 칸이 바뀐 뒤 다시 맞추는 길(`사전컴파일.py --다시맞춤 가정.json`)과 자체검사 99 가 읽는다(엔진은 읽지 않는다)
         g.setdefault("관측", {})["목표영업이익률"] = {
-            **({"목표": {s: float(tgt_cfg[s]) for s in ("비관", "기준", "낙관")}, "조정줄": margin_target_meta["조정줄"],
+            **({"목표": {s: float(tgt_cfg[s]) for s in ("비관", "기준", "낙관")}, **({"조정줄": margin_target_meta["조정줄"]} if "조정줄" in margin_target_meta else {}),
+                **({k_: margin_target_meta[k_] for k_ in ("길", "인원") if k_ in margin_target_meta}),
+                **({"까닭": _clean_text(drv["목표영업이익률까닭"])} if _있음(drv.get("목표영업이익률까닭")) else {}),
                 **({"조정줄들": margin_target_meta["조정줄들"], "맞춤값": 맞춤줄값(g, margin_target_meta["조정줄들"]), "방식": "비례"}
                    if margin_target_meta.get("조정줄들") else {}),
                 **({"한줄범위밖": margin_target_meta["한줄범위밖"]} if margin_target_meta.get("한줄범위밖") else {}),
@@ -4691,8 +5304,12 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
                 "줄합": 원가줄합(g, 맞춤줄(margin_target_meta)),
                 "줄별": 원가줄값(g, 맞춤줄(margin_target_meta))} if margin_target_meta else {}),
             **({"잔여기간": {"설계도": rem_cfg, "목표": {s: rem_meta[s]["목표"] for s in ("비관", "기준", "낙관")}, "조정줄": rem_meta["조정줄"],
-                            "열": rem_meta["기준"]["열"], "근거": rem_meta["근거"]}} if rem_meta else {}),
+                            "열": rem_meta["기준"]["열"], "근거": rem_meta["근거"],
+                            **({"기준만": True, "조정후": {s: rem_meta[s]["조정후"] for s in ("비관", "기준", "낙관")}} if rem_meta["기준만"] else {})}} if rem_meta else {}),
         }
+        if margin_target_meta.get("길") == "인원":
+            인원근거(g, gr_map, g["관측"]["목표영업이익률"])
+            dir_decl["501"] = _infer_direction(assump["501"], "비관낮음")
 
     # 이월결손금 법정 한도(80% / 중소기업 100%) 기반 연도별 법인세 절감 스케줄 산출
     if nol_bal > 0 and nol_mode == "결손금금액":
@@ -4707,13 +5324,17 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     else:
         set12(204, 0.0, "무방향", "[계산]", "기초 이월결손금 직접공제 없음", "과거 미공제 결손금 별도 공제액은 0이며 예측기간 발생 적자는 법정 한도 내 자동 이월공제(세율수렴_예측결손이월)됩니다.", tv_override=0.0, include_tv=True)
 
-    R_pre = dcf엔진.계산(g, "기준")
+    R_pre = _한도율채움()                                  # 이익률 · 매출 맞춤이 과세표준을 옮긴 뒤 다시
 
     tv_opm_eng = round(_f(R_pre["요약"].get("영구기간영업이익률"), hist_opms[-1]), 4)
-    ref_213 = tv_opm_eng
-    sg["213"] = {"비관": ref_213, "기준": ref_213, "낙관": ref_213}
-    sg["950"] = round(_base_f(drv.get("영업이익률하한"), min(hist_opms + [tv_opm_eng]) - 0.02), 4)
-    sg["951"] = round(_base_f(drv.get("영업이익률상한"), max(hist_opms + [tv_opm_eng]) + 0.02), 4)
+    # 213(대조 기준값)은 모형 밖의 근거만 받는다: 공시 사이클 중립 영업이익률이나 설계도 정상화영업이익률. 없으면 비우고 자체검사 ⑥ 이 운영 동종 ·
+    # 사이클 평균과 견준다. 엔진이 낸 영구기간 영업이익률을 옮기면 검사가 저 자신과 견줘 늘 통과한다
+    if alt_norm_opm is not None:
+        ref_213 = round(_base_f(alt_norm_opm) + struct_margin_addon, 4)
+        sg["213"] = {"비관": ref_213, "기준": ref_213, "낙관": ref_213}
+    fy_opms = 회계연도율들(h_periods, hist_opms)
+    sg["950"] = round(_base_f(drv.get("영업이익률하한"), min(fy_opms + [tv_opm_eng]) - 이익률범위여유), 4)
+    sg["951"] = round(_base_f(drv.get("영업이익률상한"), max(fy_opms + [tv_opm_eng]) + 이익률범위여유), 4)
 
     shadow_5y = 온톨로지_하네스.compute_5yr_shadow_pps(g, dcf엔진)
     if hz["연장여부"] and shadow_5y.get("계산성공"):
@@ -4724,23 +5345,27 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         gr_map["245"] = [None, None, _to_hapsyoche(hz["판정근거"]), None]
         gr_map["249"] = [
             "[계산]", val_date,
-            f"5년 대조: 비관 {p5_d['비관']:,.2f} · 기준 {p5_d['기준']:,.2f} · 낙관 {p5_d['낙관']:,.2f}{unit_pps}",
+            온톨로지_하네스.연장대조글(p5_d, unit_pps),
             "동일 초기 5개년 가정에서 기간 연장 없이 산출한 세 시나리오별 5년 미연장 대조 주당가치입니다.",
         ]
         gr_map["250"] = [
             "[계산]", val_date,
-            f"{hz['총예측연수']}년 연장: 비관 {pe_d['비관']:,.2f} · 기준 {pe_d['기준']:,.2f} · 낙관 {pe_d['낙관']:,.2f}{unit_pps}",
+            온톨로지_하네스.연장대조글(pe_d, unit_pps, hz["총예측연수"]),
             _to_hapsyoche(hz["판정근거"]),
         ]
 
-    if curr == "KRW":
-        gr_map["208"] = ["[법령]", val_date, f"국세 세액공제 한도율 {sg['208']*100:.2f}%", f"지방소득세({(tax_rate - nat_tax_rate)*100:.2f}%)를 제외한 국세 법인세율({nat_tax_rate*100:.2f}%)에서 조세특례제한법 제132조제1항 법인세 최저한세율({min_tax_rate*100:.1f}%)을 차감해 산정했습니다."]
+    if "세액공제한도율" in tax_cfg:
+        gr설계도("208", tax_cfg.get("세액공제한도율근거"), f"세액공제 한도율 {sg['208']*100:.2f}%", "[법령]")
     else:
-        gr_map["208"] = ["[법령]", val_date, f"세액공제 한도율 {sg['208']*100:.2f}%", "연방 최저한세(CAMT 15%) 감안 세액공제 한도율을 반영했습니다."]
+        gr_map["208"] = ["[법령]", val_date, f"{'국세 ' if curr == 'KRW' else ''}세액공제 한도율 {sg['208']*100:.2f}%", 한도["글"]]
     gr_map["212"] = ([기본값표지, val_date, f"기준 {tv_g_base*100:.2f}%(기본값)", _기본근거("영구성장률")] if tv_g_default else
                      (lambda t: [t[0], val_date, f"기준 {tv_g_base*100:.2f}%", _to_hapsyoche(t[1])])(_설계도표지(drv.get("영구성장률근거"), "[판단]", "영구성장률")))
-    alt_note = f" (공시 사이클 중립 마진 {_base_f(alt_norm_opm)*100:.2f}% 병기 대조)" if alt_norm_opm is not None else ""
-    gr_map["213"] = ["[계산]", val_date, f"영구열 영업이익률 {tv_opm_eng*100:.2f}%{alt_note}", "추정기간 원가 경로가 수렴한 영구열 영업이익률을 적용하고 공시 사이클 중립 마진 대안치를 병기 대조합니다."]
+    if alt_norm_opm is None:
+        gr_map["213"] = ["미사용", val_date, "미사용", "모형 밖의 정상 영업이익률 근거가 없어 비웠습니다. 영구기간 영업이익률은 비슷한 회사들의 정상 영업이익률이나 지난 사이클 평균과 견줍니다."]
+    elif computed_cycle_opm is not None:
+        gr_map["213"] = ["[계산]", val_date, f"사이클 중립 영업이익률 {ref_213*100:.2f}%", "공시한 지난 사이클 실적의 매출 가중 평균 영업이익률입니다. 영구기간 영업이익률과 견주는 값입니다. " + _to_hapsyoche(struct_margin_reason)]
+    else:
+        gr설계도("213", drv.get("정상화영업이익률근거"), f"정상화 영업이익률 {ref_213*100:.2f}%")
     for 번, 키, 이름, 없음글 in (("214", "투자부동산평가조정", "투자부동산 평가조정", "설계도에 평가조정이 없어 0 으로 두었습니다. 장부가액을 그대로 씁니다. 도구는 공정가치 주석과 대조하지 않았습니다."),
                              ("215", "관계기업평가조정", "관계기업 평가조정", "중요 상장·지주 지분은 별도 지분 평가줄(970+)로 분리해 평가액과 세효과를 반영했습니다." if stakes_in else "설계도에 평가조정이 없어 0 으로 두었습니다. 장부가액을 그대로 씁니다."),
                              ("216", "기타비유동평가조정", "기타 비영업 금융항목 조정", "설계도에 조정이 없어 0 으로 두었습니다. 도구는 재무상태표 밖 항목을 따로 찾지 않았습니다.")):
@@ -4781,8 +5406,8 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     if pay_method == "인원":
         gr_map["503"] = ["[계산]", val_date, f"{base_avg_pay:,.2f} {unit_amt}/명", "일회성·변동 성과급을 분리한 직전 연도 정제 평균급여(퇴직급여 제외) / 평균 인원수입니다."]
         gr_map["505"] = ["[계산]", val_date, "-0.5년", "직전 회계연도 기중 시점 보정입니다."]
-    gr_map["950"] = ["[계산]", val_date, f"하한 {sg['950']*100:.1f}%", "과거 실적 및 업황 저점 영업이익률 하단입니다."]
-    gr_map["951"] = ["[계산]", val_date, f"상한 {sg['951']*100:.1f}%", "과거 실적 및 동종 업계 영업이익률 상단입니다."]
+    gr_map["950"] = ["[계산]", val_date, f"하한 {sg['950']*100:.1f}%", 이익률범위글("하한", drv.get("영업이익률하한"))]
+    gr_map["951"] = ["[계산]", val_date, f"상한 {sg['951']*100:.1f}%", 이익률범위글("상한", drv.get("영업이익률상한"))]
     if "희석주식수" in meta_in:                    # 설계도 회사.희석주식수 . 표지는 그 근거 글이 정한다(도구는 공시 주석과 대조하지 않는다)
         gr설계도("956", _설계도근거(meta_in.get("희석주식수근거"), meta_in.get("희석주식수출처")), f"희석주식수 {diluted_add:,.0f}주", "[공시]")
     else:
@@ -4804,7 +5429,9 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
             if rv["비관"] != rv["기준"] or rv["낙관"] != rv["기준"]:
                 varied_rows.append(rk)
     primary_candidates = ("30", "610", "571", "273", "613", "34", "38", "620", "80")
-    primary_drv = [r for r in primary_candidates if r in varied_rows][:3] or varied_rows[:2] or ["80"]
+    영줄 = 자체검사.원가줄실적영(g)                      # 실적이 전 기간 0 인 원가 줄은 시나리오 동인으로 부르지 않는다(갈렸으면 딸린행)
+    primary_drv = ([r for r in primary_candidates if r in varied_rows and r not in 영줄][:3] or [r for r in varied_rows if r not in 영줄][:2]
+                   or [r for r in ("80", "84", "116") if r not in 영줄][:1] or ["80"])
     sub_drv = [r for r in varied_rows if r not in primary_drv]
 
     nar_in = bp["서사와근거"]
@@ -4851,7 +5478,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
     g["관측"].update({
         "대상영업이익률": [{"라벨": p.replace("FY", "").replace("A", ""), "값": round(src["66"][p] / max(1.0, src["62"][p]), 4)} for p in h_periods],
         "성숙동종": nar_in.get("성숙동종") or [],
-        "증설사유": _to_hapsyoche(inv_cfg.get("증설사유", "공시 설비투자 계획과 유지투자 규칙에 따라 자본적지출을 반영했습니다.")),
+        **({"증설사유": _to_hapsyoche(inv_cfg["증설사유"])} if _있음(inv_cfg.get("증설사유")) else {}),      # 적지 않은 까닭을 도구가 짓지 않는다
         "출처목록": nar_in.get("출처목록") or [
             {"문서": f"{company} {filing_label} ({h_periods[0]}~{p_last})", "태그": "[공시]", "쓴곳": "과거 재무상태표·손익계산서·현금흐름표·부문 동인·주식수 원천"},
             {"문서": "다모다란 Implied ERP · CRP · 산업별 무차입베타 데이터셋", "태그": "[외부평가]", "쓴곳": "상향식 베타 및 시장위험프리미엄"},
@@ -4919,7 +5546,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         "200": "공시 세액공제율 및 법정 일몰·이월 규율 반영",
         "208": "조세특례제한법 최저한세 차감 세액공제 한도율",
         "WACC": _to_hapsyoche(nar_in.get("WACC독자근거", f"{beta_src}({wacc_fc['베타u']:.2f})에 평가기준일 자본구조와 신용스프레드({wacc_fc['스프레드']*100:.2f}%p)를 반영해 산출했습니다.")),
-        "종착": _to_hapsyoche(nar_in.get("종착독자근거", f"영구성장률 {tv_g_base*100:.2f}%와 해자 등급({ont['해자등급']})에 부합하는 신규투자수익률(RONIC) {ronic_v*100:.2f}%를 연결해 영구 재투자율(g ÷ RONIC)이 정합하게 결정되도록 설계했습니다.")),
+        "종착": _to_hapsyoche(nar_in.get("종착독자근거", 종착글)),
     }
     if pay_method == "인원":
         g["독자근거"].update({
@@ -4976,13 +5603,25 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
 def 판가원가기록(g: dict) -> None:
     """판가 축 회사(`관측.목표영업이익률.판가` 기록이 있는 회사)의 컴파일 끝 원가 비율 줄(매출액비율 · 설비 계수 · 지표 계수)과 판가 줄의
     세 시나리오 값을 `관측.목표영업이익률.판가.원가전부` 에 남긴다(1.3.1 D7). 판단 모형 M-목표마진 이 판가 길 · 원가율 길을 고를 때 자기가 쓴
-    칸을 이 값으로 돌린 가정에서 판정한다(고정점 다음 바퀴 · 다시 재기에서 같은 길을 고르게). 값을 바꾸지 않는다."""
+    칸을 이 값으로 돌린 가정에서 판정한다(고정점 다음 바퀴 · 다시 재기에서 같은 길을 고르게). 값을 바꾸지 않는다.
+    설계도에 목표 영업이익률이 없는 회사도 판가 축이 있으면 같은 기록을 `관측.판가판정바탕`(줄 · 원가전부)에 남긴다(1.5.0 · 읽는 곳 `판가바탕기록`)."""
     p = ((g.get("관측") or {}).get("목표영업이익률") or {}).get("판가")
     if not isinstance(p, dict) or not p.get("줄"):
-        return
+        줄 = 판가축줄(g) if (_기본("목표이익률맞춤") or {}).get("방식") == "인원" else []
+        if not 줄:
+            return
+        p = g.setdefault("관측", {})["판가판정바탕"] = {"줄": 줄}
     from 엔진.민감도 import _원가비율줄들                    # noqa: PLC0415
     A = g.get("가정") or {}
     p["원가전부"] = {r: copy.deepcopy(A[r]) for r in list(_원가비율줄들(g)) + list(p["줄"]) if isinstance(A.get(r), dict)}
+
+
+def 판가바탕기록(g: dict) -> dict:
+    """컴파일 끝 원가 · 판가 줄 기록 {줄, 원가전부}. 목표를 맞춘 회사는 `관측.목표영업이익률.판가`, 설계도 목표가 없는 회사는 `관측.판가판정바탕`. 없으면 빈 사전."""
+    관 = g.get("관측") or {}
+    p = (관.get("목표영업이익률") or {}).get("판가")
+    p = p if isinstance(p, dict) and isinstance(p.get("원가전부"), dict) else 관.get("판가판정바탕")
+    return p if isinstance(p, dict) and isinstance(p.get("원가전부"), dict) else {}
 
 
 def normalize_and_verify(g: dict) -> tuple[dict, dict]:
@@ -5041,7 +5680,7 @@ def normalize_and_verify(g: dict) -> tuple[dict, dict]:
             gr_map[k_req] = def_gr
     _ensure_sobi_and_unused(g)
 
-    tier1_errors = []
+    tier1_errors = [f"[I-52 미사용 짝] {x}" for x in 미사용.짝어긋남(g)]      # 워크북 마감까지 가지 않고 여기서 막는다
     tier2_judgments = []
     price_alert = None
     tier3_ceremony = []
@@ -5099,7 +5738,6 @@ def normalize_and_verify(g: dict) -> tuple[dict, dict]:
             "총예측연수": tot_fc_y,
             "연장여부": tot_fc_y > 5,
             "연장사유코드": p_blk.get("연장사유"),
-            "연도별WACC사용": (((g.get("구조") or {}).get("할인") or {}).get("연도별WACC") == "사용"),
             "판정근거": "예측기간 설정 확인",
         }
         sh5 = 온톨로지_하네스.compute_5yr_shadow_pps(g, dcf엔진)
@@ -5170,15 +5808,13 @@ def normalize_and_verify(g: dict) -> tuple[dict, dict]:
             tier1_errors.append(f"[자체검사 오류] {s}")
         elif re.search(r"—(?:.*?\s)?경보\s*[1-9]\d*", s):
             tier2_judgments.append(f"[자체검사 검토] {s}")
-    # 투자자 모드: 사람 처분 오류(⑰ · 66 — `자체검사.사람처분오류`)와 모순 장부 배분 판단(㉟ — `모순장부.투자자한계`)만 남은 검사는
-    # 레터 게이트 ⑤ · 회차실행과 같은 가름으로 막지 않는다(처분할 사람이 없다 · 레터 「평가의 한계」 와 부록 E 에 실린다). 회계사 모드는 그대로 막는다
+    # 투자자 모드: 모순 장부 배분 판단(㉟ — `모순장부.투자자한계`)만 남은 검사는
+    # 레터 게이트 ⑤ · 회차실행과 같은 가름으로 막지 않는다(가를 사람이 없다 · 레터 「평가의 한계」 와 부록 E 에 실린다). 회계사 모드는 그대로 막는다
     for 칸, 처 in _투자자처분검사(g, jc_res):
         줄 = f"[자체검사 오류] {칸['이름']} — 오류 {len(칸['오류'])}"
         if 줄 in tier1_errors:
             tier1_errors.remove(줄)
-            tier2_judgments.append(f"[자체검사 검토] {칸['이름']} — 투자자 모드 사람 처분 오류 {len(처)}건(막지 않음 · 레터 「평가의 한계」 · 부록 E 로. 레터 게이트 ⑤ 와 같은 가름)")
-    # 96 잔여 기간 꺾임은 값이 조용히 틀리는 자리라 검토 카드 맨 앞에 둔다
-    tier2_judgments.sort(key=lambda t: 0 if t.startswith("[자체검사 검토] 96 ") else 1)
+            tier2_judgments.append(f"[자체검사 검토] {칸['이름']} — 투자자 모드 배분 판단 {len(처)}건(막지 않음 · 레터 「평가의 한계」 · 부록 E 로. 레터 게이트 ⑤ 와 같은 가름)")
 
     diag = {
         "회사명": (g.get("메타") or {}).get("회사명"),
@@ -5820,7 +6456,7 @@ def build_cpa_valuation_letter(g_obj: dict, closed_xlsx: str, out_md: str) -> No
     moat_lbl = ont_cls.get("해자등급", "Tier1_일반해자").replace("_", " ")
     trig_code = hz_cls.get("원래트리거코드") or hz_cls.get("연장사유코드")
     if trig_code == "T3":
-        hz_anchor_phrase = "초고성장 구간의 영구절벽 왜곡을 막기 위한 점진적 성장·자본비용 수렴 시점을 따져"
+        hz_anchor_phrase = "초고성장 구간의 영구절벽 왜곡을 막기 위한 점진적 성장 수렴 시점을 따져"
     elif trig_code == "T1":
         hz_anchor_phrase = "중요 계약·특허 만료와 후속 침식이 안정화되는 시점을 따져"
     elif trig_code in ("T2", "CYC"):
@@ -6108,7 +6744,7 @@ def build_cpa_valuation_letter(g_obj: dict, closed_xlsx: str, out_md: str) -> No
 
 
 def _투자자처분검사(g: dict, r: dict) -> list:
-    """투자자 모드에서 오류가 모두 사람 처분 오류(`자체검사.사람처분줄`) · 모순 장부 배분 판단(`레터게이트.모순한계오류`)인 검사 → [(검사 칸, 그 오류 줄들)].
+    """투자자 모드에서 오류가 모두 모순 장부 배분 판단(`레터게이트.모순한계오류`)인 검사 → [(검사 칸, 그 오류 줄들)].
     레터 게이트 ⑤ 가 오류 셈에서 빼는 것과 같은 함수로 가른다. 투자자 모드가 아니거나 모드를 못 읽으면 빈 목록."""
     try:
         import 판단모형 as _판                                 # noqa: PLC0415
@@ -6117,11 +6753,10 @@ def _투자자처분검사(g: dict, r: dict) -> list:
     except Exception:                                          # noqa: BLE001  모드를 못 읽으면 막는 쪽(회계사 동작)
         return []
     import 레터게이트 as _게                                   # noqa: PLC0415
-    처분 = {d["오류"] for d in 자체검사.사람처분줄(r)}
     낸 = []
     for 칸 in r.get("검사") or []:
         오 = ["%s" % x for x in 칸.get("오류") or []]
-        if 오 and not 칸.get("죽음") and all(x in 처분 or _게.모순한계오류([x]) for x in 오):
+        if 오 and not 칸.get("죽음") and all(_게.모순한계오류([x]) for x in 오):
             낸.append((칸, 오))
     return 낸
 
@@ -6136,7 +6771,8 @@ def _조사관문(메타: dict, 조사폴더: str, 과거시점사유: str = "",
     조사폴더 = os.path.abspath(조사폴더)
     if os.path.basename(조사폴더) != "_raw":
         raise 조사관문.조사관문막힘(f"조사 폴더 이름은 _raw 여야 합니다: {조사폴더}")
-    for x in 조사관문.막기(조사폴더, 메타.get("회사명"), 메타.get("평가기준일"), 메타.get("재무기준일"), 과거시점사유, 옛회차사유):
+    알림 = 조사관문.막기(조사폴더, 메타.get("회사명"), 메타.get("평가기준일"), 메타.get("재무기준일"), 과거시점사유, 옛회차사유)
+    for x in 알림:
         print("  조사관문 알림: " + x)
     _조사자리 = os.path.dirname(조사폴더)
     자체검사._가정곳 = os.path.join(_조사자리, "가정.json")   # 갈래 산출물을 찾는 자리
@@ -6306,7 +6942,7 @@ def _판단모형맡음(g: dict, 가정경로: str | None) -> tuple[str, dict] |
     줄 = next((x for x in 장.get("줄") or [] if isinstance(x, dict) and x.get("규칙") in 번호), None)
     결 = (줄 or {}).get("결과") or {}
     목 = (결.get("값") or {}).get("목표") if isinstance(결.get("값"), dict) else None
-    if not 줄 or 줄.get("적용") not in ("씀", "일부 공시 값 우선") or not 결.get("맡은칸") or 결.get("멈춤") or not isinstance(목, dict) \
+    if not 줄 or 줄.get("적용") not in ("씀", "일부 공시 값 우선", "일부 전망 값 우선") or not 결.get("맡은칸") or 결.get("멈춤") or not isinstance(목, dict) \
             or any(not isinstance(목.get(s), (int, float)) for s in ("비관", "기준", "낙관")):
         return None
     return 줄["규칙"], {s: float(목[s]) for s in ("비관", "기준", "낙관")}
@@ -6318,7 +6954,7 @@ def _판단모형맡음(g: dict, 가정경로: str | None) -> tuple[str, dict] |
 투자자근거아님 = {근거없음표지: "없음", "[판단]": "판단글"}
 
 
-구조재작업상한 = 2                                  # 설계도 구조 다시 쓰기는 두 번까지(레터교열.회상한 과 같은 꼴). 그 뒤는 지금의 막음(⑬ · 맞춤 실패)으로 끝난다
+구조재작업상한 = 2                                  # 설계도 구조 다시 쓰기는 두 번까지. 그 뒤는 지금의 막음(⑬ · 맞춤 실패)으로 끝난다
 구조재작업곳 = os.path.join("_raw", "구조재작업.json")   # 회차 기록: 멈춤마다 구조 지문 · 무엇을 바꿨나 · 맞춤 줄 0 일 때 영구 이익률
 
 
@@ -6410,6 +7046,9 @@ def 묶음적자다음(g: dict) -> str:
     """컴파일 진단의 ⑬ 줄 아래 한 줄(문구만 · 판정 그대로). 투자자 모드 · 순서 묶음이 걸린 시나리오 · 조정 줄 근거가 `투자자근거아님` 이면
     공식 차례의 다시맞춤(`_묶음적자닫기`)이 닫을 수 있는 꼴이라 설계도를 손으로 고치지 말고 차례를 돌게 안내한다. 아니면 빈 글."""
     m = ((g.get("관측") or {}).get("목표영업이익률")) or {}
+    if m.get("길") in ("인원", "결과"):
+        return ("변동 원가율은 실적 비율에 묶여 있고 인원은 실적 인건비율 안에서만 움직입니다. 목표를 고쳐도 이 적자는 풀리지 않습니다. "
+                "그 시나리오의 판가 · 물량 경로와 원가 줄 연동기준 · 고정비를 공시 근거와 함께 다시 보고 사전컴파일부터 다시 돕니다")
     근 = (g.get("근거") or {}).get(m.get("조정줄") or "")
     if ((g.get("메타") or {}).get("모드")) != "투자자" or (m.get("순서") or "묶음") != "묶음" or not m.get("순서묶음") \
             or not 닫을근거꼴(근):
@@ -6520,7 +7159,7 @@ def 다시맞춤(g: dict, 가정경로: str | None = None) -> list[str]:
     if not m:
         raise ValueError("관측.목표영업이익률 이 없습니다. 설계도에서 목표영업이익률 또는 잔여기간영업이익률 을 적고 사전컴파일로 지은 가정만 다시 맞춥니다.")
     글 = []
-    맡 = _판단모형맡음(g, 가정경로) if m.get("목표") and m.get("조정줄") else None
+    맡 = _판단모형맡음(g, 가정경로) if m.get("목표") and (m.get("조정줄") or m.get("길")) else None
     if 맡:
         # 1.3.1. 판단 모형 규칙이 원가 비율 줄 경로를 맡았다(사이클 회사 목표 이익률). 설계도 목표로 맞춤 줄을 다시 셈하지 않고
         # 맞춤 기록(목표 · 조정후 · 줄합 · 줄별)만 지금 가정으로 다시 적는다(맞춤 낡음 점검이 지금 경로를 기준으로 본다)
@@ -6533,9 +7172,17 @@ def 다시맞춤(g: dict, 가정경로: str | None = None) -> list[str]:
         m["줄별"] = 원가줄값(g, 맞춤줄(m))
         if m.get("조정줄들"):
             m["맞춤값"] = 맞춤줄값(g, m["조정줄들"])
+        if m.get("길") == "인원":
+            인원근거(g, g.get("근거") or {}, m)
         글.append(f"판단 모형 규칙 {규칙} 이 원가 비율 줄 경로를 맡았다(목표 영업이익률 " + " · ".join(f"{s} {목표[s]*100:.1f}%" for s in ("비관", "기준", "낙관"))
                  + "). 설계도 목표로 맞춤 줄을 다시 셈하지 않고 맞춤 기록만 지금 가정으로 적었다")
-    elif m.get("목표") and m.get("조정줄"):
+    elif m.get("목표") and m.get("길"):
+        앞맡 = m.pop("규칙맡음", None)                       # 앞 판에서 규칙이 맡았으나 이제 결과 이익률을 쓰는 가정. 목표는 설계도 값으로 돌아간다
+        if isinstance(앞맡, dict) and 앞맡.get("설계도목표"):
+            m["목표"] = dict(앞맡["설계도목표"])
+        글 += _길다시맞춤(g, m, 가정경로)
+    elif m.get("목표") and m.get("조정줄"):                    # 1.4 까지의 판이 지은 가정. 그 판의 길(판가 · 원가율) 그대로 다시 맞춘다
+        옛방식 = "한줄" if (_기본("목표이익률맞춤") or {}).get("방식") == "인원" else None
         전 = {s: _영구이익률(g, s) for s in ("비관", "기준", "낙관")}
         # 잔여 줄 다시 셈: 다른 매출액비율 줄(원재료비율 따위)의 원가율이 맞춤 때와 다르면 그 차를 같은 원가 풀의 다른 매출액비율 줄(맞춤 줄 포함)이
         # 지금 몫대로 나눠 받는다(설계도 경로와 같은 규칙 · 풀 합 그대로). 원가 합 자체를 바꾸려면 목표를 고친다
@@ -6576,7 +7223,7 @@ def 다시맞춤(g: dict, 가정경로: str | None = None) -> list[str]:
         try:
             # 컴파일과 같은 규칙(목표범위맞춤): 판가 축이 있으면 판가 길 먼저(1.3.1 D6), 한 줄이 실적 범위 밖이면 비례, 비례로도 밖이면 멈춤
             새, 줄, 한줄밖 = 목표범위맞춤(g, m["목표"], 줄0, 순서_m, 역전까닭={s: 묶음적자까닭 for s in (닫.get("순서별") or {})},
-                                     무엇="다시 맞춤", 뺄줄=사람바꾼, 판가기록=판기, 판가먼저=판먼저, 판가앞=m.get("판가"))
+                                     무엇="다시 맞춤", 뺄줄=사람바꾼, 판가기록=판기, 판가먼저=판먼저, 판가앞=m.get("판가"), 방식=옛방식)
             맞춤줄하한(g, 줄, "다시 맞춤")
         except ValueError as e:
             대신닫음 = True
@@ -6596,7 +7243,7 @@ def 다시맞춤(g: dict, 가정경로: str | None = None) -> list[str]:
             목표, 출처, 규칙, _ = 대
             _줄붙이기(g, 맞춤전)
             try:
-                새, 줄, 한줄밖 = 목표범위맞춤(g, 목표, 줄0, m.get("순서") or "묶음", 무엇="다시 맞춤", 뺄줄=사람바꾼, 판가기록=판기, 판가먼저=판먼저, 판가앞=m.get("판가"))
+                새, 줄, 한줄밖 = 목표범위맞춤(g, 목표, 줄0, m.get("순서") or "묶음", 무엇="다시 맞춤", 뺄줄=사람바꾼, 판가기록=판기, 판가먼저=판먼저, 판가앞=m.get("판가"), 방식=옛방식)
                 맞춤줄하한(g, 줄, "다시 맞춤")
             except ValueError as e2:
                 # 투자자 모드: 사람 문항(맞춤줄하한 · 풀 나눔의 「사람에게 묻습니다」) 대신 설계도 구조 재작업 안내를 낸다. 가정은 쓰지 않는다(종료 2 그대로)
@@ -6619,17 +7266,6 @@ def 다시맞춤(g: dict, 가정경로: str | None = None) -> list[str]:
                 근[3] = _to_hapsyoche(f"투자자 모드라 판단 모형 목표({출처})에 맞춰 원가율을 연차에 비례해 수렴시켰습니다. "
                                       "설계도 목표(" + " · ".join(f"{s} {_f(옛목표.get(s))*100:.1f}%" for s in ("비관", "기준", "낙관"))
                                       + ")에는 맞춤 줄 원가율이 0 밑으로 내려가야 닿아 세 시나리오 모두 판단 모형 목표로 바꿨습니다.")
-            # 대조 기준값 213 은 컴파일 때 엔진 기준 영구기간 영업이익률(그때 설계도 목표 경로)을 옮긴 값이다. 닫힌 원가 경로로 같은 정의를 다시 세운다
-            # (영구이익기준 「영구열」 이면 값에 쓰지 않는 칸이고, 213 기준이면 엔진이 이 칸을 그대로 읽어 같은 값이 다시 선다)
-            sg = g.get("시점가정") if isinstance(g.get("시점가정"), dict) else {}
-            if isinstance(sg.get("213"), dict):
-                ref_213 = round(_f(dcf엔진.계산(g, "기준")["요약"].get("영구기간영업이익률"), sg["213"].get("기준")), 4)
-                sg["213"] = {s: ref_213 for s in ("비관", "기준", "낙관")}
-                근213 = (g.get("근거") or {}).get("213")
-                if isinstance(근213, list) and len(근213) >= 4:
-                    근213[2] = re.sub(r"^영구열 영업이익률 -?[\d.]+%", f"영구열 영업이익률 {ref_213*100:.2f}%", f"{근213[2] or ''}")
-                    근213[3] = ("다시맞춤이 판단 모형 목표로 닫은 원가 경로의 영구열 영업이익률을 대조 기준값으로 적었습니다"
-                               "(컴파일 때의 설계도 목표 경로 값을 바꿈). 공시 사이클 중립 마진 대안치가 있으면 병기 대조합니다.")
         if isinstance(줄, list) and not m.get("조정줄들"):
             # 한 줄 기록이었는데 그 줄이 실적 범위 밖이라 비례로 바뀌었다. 기록을 비례 꼴로 바꾼다(다음 다시맞춤 · 99 맞춤낡음이 읽는다)
             m["조정줄들"], m["방식"] = list(줄), "비례"
@@ -6661,13 +7297,168 @@ def 다시맞춤(g: dict, 가정경로: str | None = None) -> list[str]:
             if 율 is None:
                 raise ValueError(f"잔여 기간 {잔여이음값} 를 다시 잴 수 없습니다: {근}")
             잔["목표"], 잔["근거"] = {s: 율 for s in ("비관", "기준", "낙관")}, 근
-        r = 잔여이익률맞춤(g, 잔["목표"], 잔["조정줄"])
+        r = 잔여이익률맞춤(g, 잔["목표"], 잔["조정줄"], 기준만=bool(잔.get("기준만")))
+        if r and 잔.get("기준만"):
+            잔["조정후"] = {s: r[s]["조정후"] for s in ("비관", "기준", "낙관")}
         if r:
             글.append(f"잔여 기간({r['기준']['열']}) 영업이익률 " + " · ".join(f"{s} {r[s]['조정전']*100:.2f}% 에서 {r[s]['조정후']*100:.2f}%"
                                                                      for s in ("비관", "기준", "낙관")) + f"({잔['조정줄']}번 잔여 열 원가율)")
     if m.get("조정줄들"):                                    # 잔여 열 맞춤이 대표 줄을 옮긴 뒤의 값(다음 다시맞춤 · 99 가 바뀐 줄을 가리는 기준)
         m["맞춤값"] = 맞춤줄값(g, m["조정줄들"])
     return 글
+
+
+def 판가묶은주당(g: dict) -> dict | None:
+    """판매량을 따라가는 원가 비율을 매출 그대로로 나눴을 때(고치기 전) 같은 이익률 경로에 맞는 판매단가를 찾아 묶고, 원가 비율은 지금 값으로 다시 셈한 주당가치
+    {시나리오: 값}(1.5.0). 원가를 바로 재서 더 들게 된 몫을 판매단가가 따라 받지 않으면 얼마인가를 보인다. 판가 길로 맞춘 회사에서 분모가 달라졌을 때만 센다.
+    그 밖의 회사와 못 맞춘 때는 None."""
+    m = ((g.get("관측") or {}).get("목표영업이익률")) or {}
+    판, 줄들 = m.get("판가") or {}, ((g.get("관측") or {}).get("물량원가분모") or {}).get("줄") or {}
+    차 = {r: x["매출로나눈비율"] - x["비율"] for r, x in 줄들.items() if abs(x["매출로나눈비율"] - x["비율"]) > 1e-9}
+    if not 판.get("씀") or not 차:
+        return None
+    문 = next(c for c in json.load(io.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "판단규칙표.json"), encoding="utf-8"))["카드"]
+             if c.get("번호") == "M-목표마진")["문턱"]
+    판줄 = [r for r in 판["줄"] if r in g["가정"]]
+    # 맞춘 해 = 기준 시나리오 판가가 맞춤 앞 설계도 값과 다른 해. 판단 모형이 설계도 값으로 돌려놓은 가까운 해는 묶을 것이 없다
+    얹 = {c for r in 판줄 for c, v in (((판.get("전값") or {}).get(r) or {}).get("기준") or {}).items() if abs(_f(g["가정"][r]["기준"].get(c)) - _f(v)) > 1e-9}
+    영 = dcf엔진.계산(g, "기준")["기간"]["자리"].get("영구")
+    w = copy.deepcopy(g)
+    경로 = {s: {c: v for c, v in _열이익률(g, s, [c for c in g["가정"][판줄[0]][s] if c in 얹 or c == 영]).items() if v is not None} for s in ("비관", "기준", "낙관")}
+    for r, d in 차.items():
+        for s in ("비관", "기준", "낙관"):
+            for c, v in w["가정"][r][s].items():
+                if c in 얹 or c == 영:
+                    w["가정"][r][s][c] = max(0.0, _f(v) + d)
+    칸, _배, 못 = 판가열맞춤(w, 경로, 판줄, float(문["맞춤허용"]), int(문["맞춤최대"]))
+    if 못:
+        return None
+    b = copy.deepcopy(g)
+    for (r, s, c), v in 칸.items():
+        b["가정"][r][s][c] = v
+    return {s: dcf엔진.계산(b, s)["요약"]["주당가치"] for s in ("비관", "기준", "낙관")}
+
+
+def _인원맞춤앞(g: dict, m: dict) -> dict | None:
+    """인원 길이 옮기기 앞 501 줄. 맞춘 뒤 누가 501 을 바꿨으면 None(그 값이 주인이다. 다시 옮기지 않는다)."""
+    인 = m.get("인원") or {}
+    if not 인.get("씀") or (g.get("가정") or {}).get("501") != 인.get("후값"):
+        return None
+    return copy.deepcopy(인["전값"])
+
+
+def _길다시맞춤(g: dict, m: dict, 가정경로: str | None) -> list[str]:
+    """1.5.0 판이 지은 가정(기록에 「길」)의 다시맞춤. 바꾼 원가 줄의 차를 같은 풀에 나눈 뒤 컴파일과 같은 차례(판가 · 인원 · 결과)로 다시 맞춘다.
+    인원은 맞춤 앞 값에서 다시 센다(되풀이해도 값이 같다). 맞춘 뒤 누가 501 을 바꿨으면 그 값을 두고 결과 이익률을 적는다.
+    그 사실을 `인원.바꿈` 에 남겨 다음 다시맞춤도 그 값을 둔다(다시 컴파일하면 풀린다)."""
+    시들 = ("비관", "기준", "낙관")
+    전 = {s: _영구이익률(g, s) for s in 시들}
+    try:
+        글, _ = _풀안다시나눔(g, m.get("줄별") or {})
+    except ValueError as e:
+        if ((g.get("메타") or {}).get("모드")) == "투자자" and 가정경로:
+            raise ValueError(f"{str(e).split(' 사람에게 묻습니다')[0]} {투자자구조안내(g, 맞춤후보줄(g, []), 시들, None, 가정경로)}") from None
+        raise
+    인전 = m.get("인원") or {}
+    바꿈 = bool(인전.get("바꿈")) or ("후값" in 인전 and g["가정"].get("501") != 인전["후값"])
+    if 바꿈:
+        글.append("맞춘 뒤 인원 증가율이 바뀌어 그 값을 그대로 두고 목표에 다시 맞추지 않았다")
+    elif 인전.get("씀"):
+        g["가정"]["501"] = _인원맞춤앞(g, m)
+    판기, 인기 = {}, {}
+    if 바꿈:
+        m["인원"] = {"씀": False, "바꿈": True, "까닭": "목표에 맞춘 뒤 인원 증가율을 따로 고쳐 그 값을 그대로 두었습니다"}
+        m["길"] = "결과"
+        새 = {}
+    else:
+        새, _, _ = 목표범위맞춤(g, m["목표"], m.get("조정줄") or [], m.get("순서") or "묶음", 무엇="다시 맞춤", 판가기록=판기,
+                          판가먼저=m["길"] == "판가", 판가앞=m.get("판가"), 방식="인원", 인원기록=인기)
+        if 판기.get("줄"):
+            m["판가"] = 판기
+        if 인기:
+            m["인원"] = 인기
+        m["길"] = "판가" if 판기.get("씀") else "인원" if 인기.get("씀") else "결과"
+    m["조정후"] = {s: round(_영구이익률(g, s), 6) for s in 시들}
+    결순 = {s: 새[s]["결과순서"] for s in ("비관", "낙관") if "결과순서" in (새.get(s) or {})}
+    m.pop("결과순서", None)
+    if 결순:
+        m["결과순서"] = 결순
+    m["줄합"], m["줄별"] = 원가줄합(g, 맞춤줄(m)), 원가줄값(g, 맞춤줄(m))
+    인원근거(g, g.get("근거") or {}, m)
+    글.append("영구기간 영업이익률 " + " · ".join(f"{s} {전[s]*100:.2f}% 에서 {m['조정후'][s]*100:.2f}%(목표 {float(m['목표'][s])*100:.2f}%)" for s in 시들)
+             + {"판가": "(판가 줄 배율 다시 맞춤)", "인원": "(인원 증가율 다시 맞춤)", "결과": "(맞추지 않고 결과 이익률을 씀)"}[m["길"]])
+    return 글
+
+
+def _판가맞춤앞(g: dict, 판: dict) -> dict | None:
+    """판가 길 기록에서 맞춤 앞 판가 {줄: {시나리오: {열: 값}}}. 지금 판가가 맞춤 앞 값에 기록된 배율을 얹은 값과 다르면(뒤에 누가 바꿈) None."""
+    전, 얹, 배 = 판.get("전값") or {}, 판.get("얹은해") or {}, 판.get("배율") or {}
+    if not 전 or any(s not in 배 for s in ("비관", "기준", "낙관")):
+        return None
+    본 = copy.deepcopy(g)
+    for r, 벌 in 전.items():
+        for s, 열 in 벌.items():
+            본["가정"][r][s].update(열)
+    원본 = _줄떼기(본, list(전))
+    for s in ("비관", "기준", "낙관"):
+        _판가배율얹기(본, {r: [c for c in 열 if c not in ((판.get("지킨해") or {}).get(s) or ())] for r, 열 in 얹.items()}, s, 배[s], 원본)
+    같 = all(abs(_f(본["가정"][r][s][c]) - _f(g["가정"][r][s][c])) < 1e-6 for r, 벌 in 전.items() for s, 열 in 벌.items() for c in 열)
+    return 전 if 같 else None
+
+
+def 뺀판맞춤(g: dict, 뺀: dict) -> str | None:
+    """투자 건을 뺀 가정(뺀)을 g 와 같은 목표 영업이익률 · 같은 길로 다시 맞춘다(1.3.3 · `본선넘김.투자건시산`). 뺀 을 그 자리에서 고친다.
+    목표 맞춤은 투자 건을 넣은 채 원가율을 정하므로, 그대로 견주면 건의 몫에 맞춤 줄이 옮긴 몫이 섞인다. 돌려줌: 못 맞춘 까닭(맞췄거나 목표가 없으면 None)."""
+    m = ((g.get("관측") or {}).get("목표영업이익률")) or {}
+    시들 = ("비관", "기준", "낙관")
+    if m.get("규칙맡음"):
+        return "판단 모형 규칙이 원가 비율 줄을 정한 가정이라 투자 건을 뺀 원가율을 같은 길로 다시 정할 수 없다"
+    try:
+        if m.get("목표") and m.get("길") in ("인원", "결과"):
+            # 1.5.0. 인원 길: 건을 뺀 판도 맞춤 앞 인원에서 같은 규칙으로 맞춘다. 남은 차이는 두 판 모두 결과 이익률이다
+            if any(abs(_영구이익률(g, s) - _f((m.get("조정후") or {}).get(s))) > 자체검사.목표허용() for s in 시들):
+                return "목표 영업이익률에 맞춘 뒤 원가나 매출이 또 바뀌었다"
+            앞 = _인원맞춤앞(g, m)
+            if 앞 is not None:
+                뺀["가정"]["501"] = 앞
+                목표범위맞춤(뺀, m["목표"], [], m.get("순서") or "묶음", 무엇="투자 건을 뺀 판", 판가먼저=False, 방식="인원")
+        elif m.get("목표") and m.get("조정줄"):
+            허, 목표 = 자체검사.목표허용(), m["목표"]
+            묶 = set(m.get("순서묶음") or {}) | set(m.get("결과순서") or {})
+            닿 = [s for s in 시들 if abs(_영구이익률(g, s) - float(목표[s])) <= 허]
+            if any(s not in 닿 and s not in 묶 for s in 시들):
+                return "목표 영업이익률에 맞춘 뒤 원가나 매출이 또 바뀌었다"
+            줄 = 맞춤줄(m) or []
+            if isinstance(줄, list) and isinstance(m.get("맞춤값"), dict):
+                바뀜 = 맞춤줄바뀜(g, m["맞춤값"])
+                줄 = [r for r in 줄 if r not in 바뀜]
+                if not 줄:
+                    return "맞춤 줄이 모두 맞춤 뒤에 바뀌었다"
+            닫 = m.get("닫음") if isinstance(m.get("닫음"), dict) else {}
+            순서 = m.get("순서") or "묶음"
+            if 닫.get("순서별"):
+                순서 = {s: 닫["순서별"].get(s) or 순서 for s in ("비관", "낙관")}
+            판, 판기 = m.get("판가") or {}, {}
+            앞, 처음 = 판, _판가맞춤앞(g, 판) if 판.get("씀") else None
+            if 처음:                                         # 맞춤 앞 판가에서 처음부터 맞춘다(맞춘 판가 위에서 또 맞추면 이력 범위 판정의 출발이 다르다)
+                앞 = None
+                for r, 벌 in 처음.items():
+                    for s, 열 in 벌.items():
+                        뺀["가정"][r][s].update(열)
+            _r, 맞춘, _b = 목표범위맞춤(뺀, 목표, 줄, 순서, 무엇="투자 건을 뺀 판", 뺄줄=맞춤줄바뀜(g, m.get("줄별") or {}),
+                                판가기록=판기, 판가먼저=bool(판.get("씀")), 판가앞=앞,
+                                방식="인원" if m.get("길") else "한줄" if (_기본("목표이익률맞춤") or {}).get("방식") == "인원" else None)
+            if 판.get("씀") and not 판기.get("씀"):
+                return "투자 건을 뺀 판은 판매단가로 같은 목표에 닿지 못한다"
+            맞춤줄하한(뺀, 맞춘 or [], "투자 건을 뺀 판")
+            if any(abs(_영구이익률(뺀, s) - float(목표[s])) > 허 for s in 닿):
+                return "투자 건을 뺀 판이 같은 목표 영업이익률에 닿지 못한다"
+        잔 = m.get("잔여기간") or {}
+        if 잔.get("조정줄"):
+            잔여이익률맞춤(뺀, 잔["목표"], 잔["조정줄"], 기준만=bool(잔.get("기준만")))
+    except ValueError as e:
+        return ("%s" % e).split("\n")[0][:160]
+    return None
 
 
 def main():
@@ -6713,6 +7504,7 @@ def main():
         except ValueError as e:
             sys.stderr.write(f"{e}\n")
             sys.exit(2)
+        온톨로지_하네스.연장대조갱신(g_in, dcf엔진)
         out_p = a.낼 or a.가정
         io.open(out_p, "w", encoding="utf-8").write(json.dumps(g_in, ensure_ascii=False, indent=2))
         print("다시 맞춤 " + ("(맞춤이 낡아 있었다: " + " / ".join(낡음) + ")" if 낡음 else "(맞춤이 이미 맞았다)"))
@@ -6758,7 +7550,7 @@ def main():
         out_p = a.낼 or f"가정_{re_safe(bp['회사']['회사명'])}.json"
         try:
             g_out, 알림 = 설계도컴파일붓기(bp, 조사폴더, 회차메타, 옛가정, out_p)
-        except (동인진단없음, 목표범위멈춤, 실적빈칸멈춤) as e:   # 1.3.1. 성장 투자 규칙을 조용히 「없음」 으로 두지 않는다 · 목표 맞춤이 실적 범위 밖(D2) · 실적 열 빈칸(D9). 가정을 쓰지 않고 멈춘다
+        except (동인진단없음, 목표범위멈춤, 실적빈칸멈춤, 투자한벌멈춤, 본선넘김.전망처분멈춤) as e:   # 1.3.1. 성장 투자 규칙을 조용히 「없음」 으로 두지 않는다 · 목표 맞춤이 실적 범위 밖(D2) · 실적 열 빈칸(D9). 가정을 쓰지 않고 멈춘다
             sys.stderr.write(f"[멈춤] {e}\n")
             sys.exit(2)
         붓기알림 += 알림
@@ -6779,6 +7571,7 @@ def main():
         if (a.정렬 or a.낼) and not a.시험모드:
             붓기알림.append(외부제약붓기(g_in, 조사폴더))
             붓기알림.append(평가종가붓기(g_in, 조사폴더))
+            붓기알림.append(_연장대조다시(g_in))
         g_out, diag = normalize_and_verify(g_in)
         out_p = a.낼 or a.가정
         if a.정렬 or a.낼:

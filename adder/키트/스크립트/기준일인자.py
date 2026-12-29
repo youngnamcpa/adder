@@ -55,6 +55,42 @@ def 날짜(v):
     return _기.날짜(v)
 
 
+def 기준일글(v, 모양="iso"):
+    """기준일 공통 파서 — 'YYYY-MM-DD' · 'YYYYMMDD' · date 를 받아 실제 날짜인지 보고 한 꼴의 글로 낸다.
+
+    모양 iso → 'YYYY-MM-DD', ymd → 'YYYYMMDD'. 꼴이 아니거나 없는 날(2026-02-30)이면 기준일.기준일오류.
+    날짜 인자를 받는 도구는 모두 이 함수를 거친다(도구 안의 글 비교가 꼴에 따라 어긋나지 않게)."""
+    if isinstance(v, datetime.datetime):
+        d = v.date()
+    elif isinstance(v, datetime.date):
+        d = v
+    else:
+        s = ("%s" % (v if v is not None else "")).strip()
+        m = re.match(r"^(\d{4})-?(\d{2})-?(\d{2})$", s)
+        if not m or (("-" in s) and s.count("-") != 2):
+            raise _기.기준일오류("날짜 꼴이 아닙니다 — %r (YYYY-MM-DD 또는 YYYYMMDD)" % (v,))
+        try:
+            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            raise _기.기준일오류("없는 날짜입니다 — %r" % (v,))
+    return 꼴(d, 모양)
+
+
+def 인자형(모양="iso"):
+    """argparse type — `type=기준일인자.인자형("iso")`. 빈 글은 그대로 둔다(인자를 비운 것). 잘못된 날짜는 argparse 가 종료 2 로 멈춘다."""
+    import argparse
+
+    def 형(v):
+        if v is None or ("%s" % v).strip() == "":
+            return v
+        try:
+            return 기준일글(v, 모양)
+        except _기.기준일오류 as e:
+            raise argparse.ArgumentTypeError("%s" % e)
+    형.__name__ = "기준일"
+    return 형
+
+
 def 가정읽기(가정):
     """경로 · dict · None → dict | None."""
     if isinstance(가정, dict):
@@ -103,13 +139,6 @@ def 풀기(주어진, 가정, 쪽, 모양="iso", 인자="--기준일", 경보=No
     return None
 
 
-def 두날짜(가정=None, 재무주어진=None, 평가주어진=None):
-    """(F 글 | None, T 글 | None) — 가정이 있으면 기준일.py 로, 없으면 주어진 값. 재무만 주고 평가가 없으면 T = None(부르는 쪽이 F = T 로 읽는다)."""
-    F = 풀기(재무주어진, 가정, 재무, 출력=False)
-    T = 풀기(평가주어진, 가정, 평가, 출력=False)
-    return (꼴(날짜(F)) if F else None), (꼴(날짜(T)) if T else None)
-
-
 def _경보(목록, 출력, 글):
     if isinstance(목록, list):
         목록.append(글)
@@ -138,13 +167,6 @@ def _안전꼴(v):
         return 꼴(날짜(v))
     except (_기.기준일오류, TypeError, ValueError):
         return "%s" % v
-
-
-def 재무날짜읽기(d):
-    """도구 산출 머리에서 재무 날짜 → 글 | ''. `재무기준일` 먼저, 없으면(옛 파일 — F = T) `평가기준일`."""
-    if not isinstance(d, dict):
-        return ""
-    return ("%s" % (d.get("재무기준일") or d.get("평가기준일") or "")).strip()
 
 
 def 재무기준일점검(재무기준일, 평가기준일, 보고들, 허용=제출허용일):

@@ -488,11 +488,6 @@ class 기간축:
         return "기간축(%s)" % " · ".join(self.ID)
 
 
-def 모르는ID(축, 사전):
-    """{기간 ID: 값} 에서 이 축에 없는 키들."""
-    return [k for k in (사전 or {}) if k not in 축.ID]
-
-
 if __name__ == "__main__":
     import json
     import sys

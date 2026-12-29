@@ -44,7 +44,10 @@ def 일봉(code, 부터, 까지):
 
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", default="20260630", help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYYMMDD 또는 YYYY-MM-DD(YYYYMMDD 로 맞춘다 · 필수 — 기본값을 두지 않는다. 빠지면 다른 날의 종가 · 환율로 조용히 돈다)", type=_날짜인자.인자형("ymd"))
     ap.add_argument("--명단", default="1차통과.json")
     ap.add_argument("--추가", default="", help="명단 밖 종목코드(쉼표 구분)")
     a = ap.parse_args()

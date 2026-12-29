@@ -1589,7 +1589,9 @@ def 고유번호채우기(폴더, out):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import dart_fetch                                          # noqa: PLC0415
         풀린 = dart_fetch.고유번호풀기([r["종목코드"] for r in 빈], os.path.join(폴더, "_dartcache"))
-    except Exception:                                              # noqa: BLE001
+    except Exception as e:                                         # noqa: BLE001
+        import 헤드리스                                               # noqa: PLC0415 — 1.7 A0-2. 받기 실패는 헤드리스면 멈춘다
+        헤드리스.받기멈춤("DART corpCode(peer_후보조립_국내.고유번호채우기)", type(e).__name__)
         풀린 = {}
     for r in 빈:
         r["고유번호"] = 풀린.get(r["종목코드"], "")
@@ -1605,7 +1607,10 @@ def main():
     ap.add_argument("--폴더", default=os.getcwd(), help="회차 폴더(기본 현재 폴더)")
     ap.add_argument("--대상", required=True, help="대상 종목코드 6자리")
     ap.add_argument("--연도", required=True, help="싼 층 사업연도 (직전 연간)")
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD (상장 경과 컷)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD (상장 경과 컷)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--업종코드", default=None, help="대상 산업분류코드. 없으면 census 에서 읽는다")
     ap.add_argument("--최소", type=int, default=3, help="정밀 일치(대상 제외)가 이 수 미만이면 한 자리 넓힌다")
     ap.add_argument("--최소자리", type=int, default=3, help="넓힘 하한 자리수 (3=소분류, 2=중분류)")

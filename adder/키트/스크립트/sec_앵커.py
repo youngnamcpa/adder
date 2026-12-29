@@ -556,8 +556,11 @@ if __name__ == "__main__":
     ap.add_argument("--출력", default=os.path.join(RAW, "앵커_시계열.json"))
     ap.add_argument("--단절이음", action="store_true",
                     help="겹치는 해에서 갈려 끊긴 옛 태그 사슬을 `기준단절` 표식을 달고 잇는다(기본: 끊는다)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--평가기준일", default=None,
-                    help="평가기준일 T YYYY-MM-DD: 접수일(filed)이 T 뒤인 사실을 빼고 세운다(시점 자료 · 없으면 옛 동작)")
+                    help="평가기준일 T YYYY-MM-DD: 접수일(filed)이 T 뒤인 사실을 빼고 세운다(시점 자료 · 없으면 옛 동작)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일: --평가기준일 을 비우면 기준일.py 로 T 를 푼다")
     a = ap.parse_args()
     if a.가정 or a.평가기준일:

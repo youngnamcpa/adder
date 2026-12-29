@@ -28,7 +28,7 @@ T 뒤 상장사가 섞이고 T 뒤 폐지사(합병 · 해산)가 빠진다. `--
   · 결과를 `_dartcache/상장명부_KIND_T{YYYYMMDD}.csv` 에 쓴다. 후보조립(peer_후보조립_국내.py)은 같은 기준일 파일을 먼저 읽는다
 
 **인증키는 환경변수 `OPENDART_API_KEY` 에서만 읽는다** (--확정 때만 필요).
-안전 속도: DART 는 **2스레드 · 호출 사이 0.5초** — 유사기업-선정 스킬 규칙 그대로.
+안전 속도: DART 는 **2스레드 · 호출 사이 0.5초**.
 """
 import argparse
 import csv
@@ -285,8 +285,11 @@ def main():
     ap.add_argument("--세세분류", help="산업분류코드 접두(쉼표)")
     ap.add_argument("--확정", action="store_true", help="--세세분류의 미결분을 기업개황으로 확정")
     ap.add_argument("--새로고침", action="store_true", help="KIND 캐시를 무시하고 다시 받는다")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--평가기준일", dest="기준일", default=None,
-                    help="평가기준일 T YYYY-MM-DD: T 뒤 상장을 빼고 T 뒤 폐지를 보탠 시점 명부를 만든다(_dartcache/상장명부_KIND_T*.csv)")
+                    help="평가기준일 T YYYY-MM-DD: T 뒤 상장을 빼고 T 뒤 폐지를 보탠 시점 명부를 만든다(_dartcache/상장명부_KIND_T*.csv)", type=_날짜인자.인자형("iso"))
     ap.add_argument("-o", "--출력", default=None, help="결과 CSV 경로")
     a = ap.parse_args()
     표 = 명부(a.새로고침)

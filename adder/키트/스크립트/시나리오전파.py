@@ -29,11 +29,14 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
+import hashlib
 import importlib
 import io
 import json
 import os
+import re
 import sys
 
 try:
@@ -496,6 +499,222 @@ def 짓기(가정, 가정경로=None, 결과들=None, 이름표=None, 종류표=
          "판정줄": {k: list(v) for k, v in 판정줄표.items()}, "인원판정줄": 인원판정줄, "배선힌트": 배선힌트,
          "쪽": 쪽, "요약": 요약, "신호": 신호}
     return 낸, ""
+
+
+# ────────────────────────────────────────────────────────────── 되맞춤(1.3.3)
+# 규칙(누적 폭 · 결합 분위 · 목표 영업이익률 · 판가 맞춤)이 매출 축 경로를 바꾸면 시나리오 이야기 · 신호 문턱이 옛 값을 말한다. 컴파일이 규칙 앞에서
+# 남긴 설계도 값(`관측.결합분위.설계`)과 지금 가정을 견주고, 이야기는 `시나리오이야기.<쪽>.확인[]`(기계가 읽는 부등식)으로 다시 묻는다.
+# 요건 · 레터 · 게이트가 이 함수들을 부른다. 값은 고치지 않는다.
+세시나리오 = ("비관", "기준", "낙관")
+견줌셈 = {"이하": lambda a, b: a <= b + 1e-9, "이상": lambda a, b: a >= b - 1e-9, "미만": lambda a, b: a < b - 1e-9, "초과": lambda a, b: a > b + 1e-9}
+_규칙번호 = re.compile(r"M-[가-힣A-Za-z0-9]+")
+_연간열 = re.compile(r"^FY\d{4}E$")
+
+
+def _되문턱():
+    with io.open(os.path.join(여기, "판단경보문턱.json"), encoding="utf-8") as f:
+        return float(json.load(f)["되맞춤차이"]["값"])
+
+
+def _칸(가정, 줄, 시, 열):
+    벌 = (가정.get("가정") or {}).get("%s" % 줄)
+    벌 = 벌.get(시, 벌.get("공통")) if isinstance(벌, dict) else None
+    return _수(벌.get(열)) if isinstance(벌, dict) else None
+
+
+def _뒤집힘(전, 후):
+    """연 변동률 경로 둘 {열: 값} 의 방향이 갈린 열 {열}: 부호가 바뀐 해 · 처음 내리는 해 · 가장 깊은 해(옮겨 간 앞뒤 두 해)."""
+    작 = 1e-6
+    낸 = {c for c in 전 if 전[c] * 후[c] < 0 and min(abs(전[c]), abs(후[c])) > 작}
+    연 = [c for c in 전 if _연간열.match(c)]
+    for 고 in (lambda v: next((c for c in 연 if v[c] < -작), None),
+              lambda v: min((c for c in 연 if v[c] < -작), key=lambda c: round(v[c], 6), default=None)):
+        a, b = 고(전), 고(후)
+        if a != b:
+            낸 |= {a, b} - {None}
+    return 낸
+
+
+def _바꾼규칙(가정, 줄들, 시):
+    """그 시나리오의 경로를 바꾼 규칙 번호. 컴파일 기록(누적 폭 · 판가 맞춤)과 근거 칸의 규칙 머리에서 읽는다."""
+    관 = 가정.get("관측") or {}
+    낸 = ["M-누적폭"] if 시 in ((관.get("누적폭") or {}).get("다시지음") or []) else []
+    판 = (관.get("목표영업이익률") or {}).get("판가") or {}
+    if 판.get("씀") and set(줄들) & {"%s" % r for r in 판.get("줄") or []}:
+        낸.append("M-목표마진")
+    for r in 줄들:
+        근 = (가정.get("근거") or {}).get(r)
+        낸 += _규칙번호.findall("%s" % 근[0]) if isinstance(근, list) and 근 else []
+    return list(dict.fromkeys(낸))
+
+
+def 되맞춤재료(가정):
+    """설계도 매출 축 값과 지금 값의 차이 {시나리오: {지문, 규칙[], 줄[{줄, 열, 설계, 지금, 뒤집힘}]}}. 방향이 뒤집혔거나 차이가 문턱(`판단경보문턱.json`
+    「되맞춤차이」)을 넘는 예측 열만. 규칙이 바꾸지 않은 시나리오 · 설계도 값을 남기지 않은 옛 가정은 없다."""
+    설 = ((가정.get("관측") or {}).get("결합분위") or {}).get("설계") or {}
+    문, 낸 = _되문턱(), {}
+    for 시 in 세시나리오:
+        줄들 = []
+        for r, 벌 in 설.items():
+            전 = {c: _수(v) for c, v in (벌.get(시) or {}).items() if c.endswith("E")}
+            후 = {c: _칸(가정, r, 시, c) for c in 전}
+            전 = {c: v for c, v in 전.items() if v is not None and 후[c] is not None}
+            뒤 = _뒤집힘(전, 후)
+            줄들 += [{"줄": r, "열": c, "설계": 전[c], "지금": 후[c], "뒤집힘": c in 뒤} for c in 전 if c in 뒤 or abs(후[c] - 전[c]) > 문 + 1e-9]
+        if 줄들:
+            벌 = json.dumps([[x["줄"], x["열"], round(x["설계"], 4), round(x["지금"], 4)] for x in 줄들], ensure_ascii=False)
+            낸[시] = {"지문": hashlib.sha256(벌.encode("utf-8")).hexdigest()[:8], "규칙": _바꾼규칙(가정, sorted({x["줄"] for x in 줄들}), 시), "줄": 줄들}
+    return 낸
+
+
+def _주장들(가정, 시):
+    이 = (가정.get("시나리오이야기") or {}).get(시)
+    v = 이.get("확인") if isinstance(이, dict) else None
+    return v if isinstance(v, list) else []
+
+
+def _율(v):
+    return "%.1f%%" % (100 * v)
+
+
+def 주장걸림(가정, 시):
+    """`시나리오이야기.<시>.확인[]` 의 부등식이 지금 가정에서 서지 않는 까닭 목록. 확인이 없으면 빈 목록."""
+    낸 = []
+    for i, x in enumerate(_주장들(가정, 시)):
+        if not (isinstance(x, dict) and isinstance(x.get("말"), str) and x["말"].strip() and x.get("견줌") in 견줌셈 and _수(x.get("값")) is not None
+                and isinstance(x.get("열"), list) and x["열"]):
+            낸.append("확인[%d] 는 {말, 줄, 열[], 견줌(%s), 값} 꼴로 적는다" % (i, " · ".join(견줌셈)))
+            continue
+        for c in x["열"]:
+            v = _칸(가정, x.get("줄"), 시, c)
+            if v is None:
+                낸.append("확인[%d] 이 가리킨 칸(%s번 %s)에 값이 없다" % (i, x.get("줄"), c))
+            elif not 견줌셈[x["견줌"]](v, _수(x["값"])):
+                낸.append("「%s」 이 지금 값과 다르다(%s번 %s %s · 주장 %s %s). 이야기를 지금 값에 맞춰 고치거나 설계도에서 값을 되돌린다"
+                         % (x["말"], x["줄"], c, _율(v), _율(_수(x["값"])), x["견줌"]))
+    return 낸
+
+
+def 되맞춤걸림(가정, 시, 재료=None):
+    """규칙이 바꾼 칸마다 그 칸을 말하는 확인이 있고 지문이 지금 값과 같나. 걸린 까닭 목록. 주장의 값이 지금 값에서 규칙이 옮긴 폭과 지금 값의 크기
+    가운데 큰 것보다 멀면(「99% 이하」) 무엇이든 참이 되므로 그 칸을 말한 것으로 세지 않는다."""
+    재 = (재료 if 재료 is not None else 되맞춤재료(가정)).get(시)
+    if not 재:
+        return []
+    낸, 못 = [], []
+    for x in 재["줄"]:
+        폭 = max(abs(x["지금"] - x["설계"]), abs(x["지금"]), _되문턱())
+        if not any(isinstance(k, dict) and "%s" % k.get("줄") == x["줄"] and x["열"] in (k.get("열") or []) and _수(k.get("값")) is not None
+                   and abs(_수(k["값"]) - x["지금"]) <= 폭 + 1e-9 for k in _주장들(가정, 시)):
+            못.append("%s번 %s 설계도 %s 지금 %s%s" % (x["줄"], x["열"], _율(x["설계"]), _율(x["지금"]), "(방향 뒤집힘)" if x["뒤집힘"] else ""))
+    if 못:
+        낸.append("규칙(%s)이 바꾼 칸을 말하는 확인이 없다: %s%s. 이야기 · 이름 · 신호를 지금 값에 맞춰 쓰고 `확인` 에 부등식으로 적는다(아무 값이나 참이 되는 먼 값은 세지 않는다)"
+                 % (" · ".join(재["규칙"]) or "번호 모름", " / ".join(못[:6]), " 외 %d칸" % (len(못) - 6) if len(못) > 6 else ""))
+    이 = (가정.get("시나리오이야기") or {}).get(시)
+    적 = ((이 if isinstance(이, dict) else {}).get("되맞춤") or {}).get("지문")
+    if 적 != 재["지문"]:
+        낸.append("되맞춤 지문이 %s(적은 것 %s · 지금 %s). 지금 값을 보고 이야기를 다시 읽은 뒤 `되맞춤.지문` 에 지금 지문을 적는다" % ("다르다" if 적 else "없다", 적 or "없음", 재["지문"]))
+    return 낸
+
+
+def 신호걸림(가정, 재료=None):
+    """`신호[].문턱값` {줄, 열, 값} 이 그 시나리오와 기준 사이에 있나. 규칙이 경로를 바꾼 줄을 가리키는 비관 · 낙관 신호는 문턱값이나 `문턱값까닭` 이 있어야 한다."""
+    재, 낸 = 재료 if 재료 is not None else 되맞춤재료(가정), []
+    for x in 가정.get("신호") if isinstance(가정.get("신호"), list) else []:
+        시 = x.get("시나리오") if isinstance(x, dict) else None
+        if 시 not in 쪽목록:
+            continue
+        이름, 문 = ("%s" % (x.get("신호") or ""))[:30], x.get("문턱값")
+        if 문 in (None, {}, ""):
+            바뀐 = {z["줄"] for z in (재.get(시) or {}).get("줄") or []}
+            if 바뀐 & {_번(b) for b in x.get("가정") or []} and len(("%s" % (x.get("문턱값까닭") or "")).strip()) < 까닭최소:
+                낸.append("%s 신호 「%s」: 규칙이 바꾼 가정을 보는 신호인데 문턱의 수(`문턱값` {줄, 열, 값})가 없다. 수로 적을 수 없으면 `문턱값까닭` 을 적는다" % (시, 이름))
+            continue
+        칸 = {s: _칸(가정, 문.get("줄"), s, 문.get("열")) for s in (시, "기준")} if isinstance(문, dict) else {}
+        v = _수(문.get("값")) if isinstance(문, dict) else None
+        if v is None or not 칸 or None in 칸.values():
+            낸.append("%s 신호 「%s」: 문턱값은 값이 있는 칸을 가리키는 {줄, 열, 값} 으로 적는다" % (시, 이름))
+            continue
+        if not min(칸.values()) - 1e-9 <= v <= max(칸.values()) + 1e-9:
+            낸.append("%s 신호 「%s」: 문턱 %s이 %s %s와 기준 %s 사이에 없다(%s번 %s). 문턱이나 경로를 고친다" % (시, 이름, _율(v), 시, _율(칸[시]), _율(칸["기준"]), 문["줄"], 문["열"]))
+        글수 = [float(t) for t in re.findall(r"(\d+(?:\.\d+)?)\s?%", re.sub(r"\{[^{}]*\}", "", "%s" % (x.get("문턱") or "")))]
+        if 글수 and not any(abs(t - 100 * abs(v)) < 0.051 for t in 글수):
+            낸.append("%s 신호 「%s」: 문턱 글(%s)과 문턱값 %s가 다르다" % (시, 이름, x["문턱"], _율(v)))
+    return 낸
+
+
+_오름말 = re.compile(r"(?:\{A:(\d+):(비관|기준|낙관):([^|{}]+)\|[^{}]*\}에서\s*)?\{A:(\d+):(비관|기준|낙관):([^|{}]+)\|[^{}]*\}(?:까지|으로|로)\s*(?:다시\s*)?(?:오르|올라|오른|높아)")
+
+
+def 오름걸림(가정, 글):
+    """「…%까지 오르고」 가 앞 해(「…에서」 가 앞에 있으면 그 칸)보다 정말 높나. 낮거나 같은 칸을 말한 까닭 목록."""
+    낸 = []
+    for 앞줄, 앞시, 앞열, 줄, 시, 열 in _오름말.findall("%s" % (글 or "")):
+        벌 = (가정.get("가정") or {}).get(줄)
+        벌 = 벌.get(시, 벌.get("공통")) if isinstance(벌, dict) else None
+        열들 = list(벌) if isinstance(벌, dict) else []
+        if 열 not in 열들 or not (앞열 or 열들.index(열)):
+            continue
+        a = _칸(가정, 앞줄, 앞시, 앞열) if 앞열 else _칸(가정, 줄, 시, 열들[열들.index(열) - 1])
+        b = _칸(가정, 줄, 시, 열)
+        if a is not None and b is not None and b <= a + 1e-9:
+            낸.append("%s번 %s %s 가 「오른다」 고 했는데 앞 값 %s보다 높지 않다(%s)" % (줄, 시, 열, _율(a), _율(b)))
+    return 낸
+
+
+def 맞춤줄(가정):
+    """목표 영업이익률에 맞추려고 되푼 줄 {번호: 「원가」 · 「판가」 · 「인원」}. 컴파일 기록(`관측.목표영업이익률`)과 규칙 근거 머리(M-목표마진)로 가린다.
+    회사가 밝힌 비율이 아니라 모형이 정한 값이라 레터가 다른 이름으로 부른다(`레터이야기.가정말`)."""
+    m = ((가정 or {}).get("관측") or {}).get("목표영업이익률") or {}
+    판 = m.get("판가") or {}
+    낸 = {}
+    if 판.get("씀"):
+        낸.update({"%s" % r: "판가" for r in 판.get("줄") or []})
+    elif m.get("길"):                                        # 1.5.0. 인원 증가율을 옮겨 맞췄다(변동 원가율은 실적 비율 그대로)
+        낸.update({"501": "인원"} if m["길"] == "인원" else {})
+    elif m.get("목표"):
+        낸.update({"%s" % r: "원가" for r in m.get("조정줄들") or [m.get("조정줄")] if r})
+    for r, 근 in ((가정 or {}).get("근거") or {}).items():
+        if isinstance(근, list) and 근 and "M-목표마진" in "%s" % 근[0] and "%s" % r in ((가정 or {}).get("가정") or {}):
+            낸["%s" % r] = "원가" if 80 <= int(r) < 146 else "판가"
+    return 낸
+
+
+def 원가역전(가정):
+    """변동 원가율 줄(설정 「변동원가줄」 가운데 매출액비율 산식 · 보조 산식) 가운데 시나리오 순서(비관 ≥ 기준 ≥ 낙관)가 뒤집힌 것.
+    낸다: [{"줄", "열", "비관", "기준", "낙관", "까닭"}]. 열은 가장 크게 뒤집힌 예측 열(영구기간 열 포함). 폭이 설정 「원가역전폭」 이하면 세지 않는다.
+    까닭 = `관측.원가역전까닭` 의 그 줄 글(없으면 빈 글). 값은 바꾸지 않는다(1.5.0)."""
+    import 본선넘김 as _넘                                   # noqa: PLC0415
+    from 엔진.원가 import 비율가정                            # noqa: PLC0415
+    문, 볼, 낸 = _넘._문턱("원가역전폭"), set(_넘._문턱("변동원가줄")), []
+    까닭들 = (가정.get("관측") or {}).get("원가역전까닭") or {}
+    for x in ((가정.get("구조") or {}).get("원가줄") or []):
+        if not isinstance(x, dict) or x.get("번호") not in 볼 or "매출액비율" not in (x.get("산식"), x.get("보조산식")):
+            continue
+        줄 = "%d" % 비율가정[x["번호"]]
+        벌 = (가정.get("가정") or {}).get(줄)
+        if not isinstance(벌, dict) or "공통" in 벌:
+            continue
+        큰 = None
+        for c in 벌.get("기준") or {}:
+            비, 기, 낙 = (_칸(가정, 줄, s, c) for s in ("비관", "기준", "낙관"))
+            if None in (비, 기, 낙):
+                continue
+            폭 = max(기 - 비, 낙 - 기)
+            if 폭 > 문 + 1e-12 and (큰 is None or 폭 > 큰[0]):
+                큰 = (폭, {"줄": 줄, "열": c, "비관": 비, "기준": 기, "낙관": 낙, "까닭": ("%s" % (까닭들.get(줄) or "")).strip()})
+        if 큰:
+            낸.append(큰[1])
+    return 낸
+
+
+def 역전주당(가정, 시):
+    """원가율이 거꾸로 선 줄(`원가역전`)에 기준 시나리오의 값을 넣고 다시 셈한 시나리오 `시` 의 주당가치. 레터 장부 키 「역전:<시나리오>」."""
+    import dcf엔진                                            # noqa: PLC0415
+    a = copy.deepcopy(가정)
+    for x in 원가역전(가정):
+        a["가정"][x["줄"]][시] = copy.deepcopy(a["가정"][x["줄"]]["기준"])
+    return dcf엔진.계산(a, 시)["요약"]["주당가치"]
 
 
 def 쓰기(낸, 가정경로, 낼=None):

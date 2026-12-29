@@ -416,7 +416,10 @@ def main(argv=None):
     for 이름 in ("목록", "받기"):
         p = sp.add_parser(이름, allow_abbrev=False)
         p.add_argument("--종목", help="6자리 종목코드")
-        p.add_argument("--기준일", required=(이름 == "받기"))
+        import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+        _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+        import 기준일인자 as _날짜인자
+        p.add_argument("--기준일", required=(이름 == "받기"), type=_날짜인자.인자형("iso"))
         p.add_argument("--게시판", default="인소싱", help="인소싱(기본) · 아웃소싱 · 밸류업 · 모두 · 쉼표로 여럿")
         p.add_argument("--쪽상한", type=int, default=기본쪽상한)
         p.add_argument("--간격", type=float, default=기본간격, help="요청 사이 초(기본 1.5)")

@@ -179,8 +179,11 @@ def main(argv=None):
     ap.add_argument("--종목", required=True, help="대만 종목코드(예: 2330)")
     ap.add_argument("--연도", help="서기 연도 하나 또는 쉼표로 여럿(2023,2024,2025) — 재무 쪽: 재무기준일 F 의 보고까지")
     ap.add_argument("--분기", type=int, choices=(1, 2, 3, 4), help="4 = 연간 보고서 — 재무 쪽: 재무기준일 F 가 든 분기")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--종가", "--평가기준일", dest="종가", nargs="?", const="",
-                    help="평가기준일 T(YYYY-MM-DD) — 원주 종가만 받는다(TWSE 일별 · 시장 쪽). 값 없이 주면 --가정 의 평가기준일")
+                    help="평가기준일 T(YYYY-MM-DD) — 원주 종가만 받는다(TWSE 일별 · 시장 쪽). 값 없이 주면 --가정 의 평가기준일", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — --종가 를 값 없이 주면 기준일.py 로 평가기준일 T 를 푼다")
     ap.add_argument("--개별", action="store_true", help="개별(A) — 기본은 연결(C)")
     ap.add_argument("--raw", default=os.path.join(ROOT, "_raw"))

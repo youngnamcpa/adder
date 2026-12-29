@@ -75,7 +75,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "_raw")          # 폴더는 쓸 때 만든다(import 때 만들면 본체에 빈 `_raw/` 가 생긴다)
 H = {"User-Agent": "Mozilla/5.0"}
 TODAY = dt.date.today().isoformat()
-# **다모다란 주소를 박아 두지 않는다**(키트 CLAUDE.md 「데이터 소스」 — 자료 페이지의 링크에서 찾는다 · 안 보이면 멈춘다).
+# **다모다란 주소를 박아 두지 않는다**(키트 규칙/원천_1.md 「데이터 소스」 — 자료 페이지의 링크에서 찾는다 · 안 보이면 멈춘다).
 # 자료 페이지를 읽어 파일 링크를 고르고(`다모다란주소`), 그 디렉터리를 판 파일들(July · 보관판)의 바탕으로 쓴다.
 # 아래 주소는 링크를 못 찾았을 때 「확인 불가」 안내 문장에만 쓴다 — 받는 데 쓰지 않는다.
 자료페이지 = "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datacurrent.html"
@@ -1357,8 +1357,11 @@ def 가정행제안(country, val_date, 예측열수=4, 거시=None):
 
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--date", "--평가기준일", dest="date", default=None,
-                    help="평가기준일 T YYYY-MM-DD(분석일) — 시장 자료 · 캐시 이름이 이 날에 선다(재무기준일이 아니다)")
+                    help="평가기준일 T YYYY-MM-DD(분석일) — 시장 자료 · 캐시 이름이 이 날에 선다(재무기준일이 아니다)", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — --date 를 비우면 기준일.py 로 평가기준일 T 를 푼다")
     ap.add_argument("--country", default=None,
                     help="표시통화 국가. ISO 두 글자(US · KR · JP · TW · IN …) 또는 다모다란 국가 이름. "

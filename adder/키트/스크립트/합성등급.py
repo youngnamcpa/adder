@@ -120,7 +120,10 @@ def 판정(ebit, 이자비용, 시가총액USD, 표들, 순차입금=None, 표�
 
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="합성등급 — 이자보상배율 → 다모다란 등급 · 스프레드")
-    ap.add_argument("--기준일", required=True, help="평가기준일 YYYY-MM-DD — 시장데이터 캐시를 이 날짜로 읽는다")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="평가기준일 YYYY-MM-DD — 시장데이터 캐시를 이 날짜로 읽는다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--국가", default="KR", help="시장데이터 캐시 국가(KR · US · ISO 두 글자)")
     ap.add_argument("--EBIT", type=float, required=True, help="기준일 연환산 EBIT(LTM 또는 반기 × 2 — 어느 쪽인지 근거에 적는다)")
     ap.add_argument("--이자비용", type=float, required=True, help="이자비용 단독(금융원가 묶음이 아니다) — 같은 기간 · 같은 단위")

@@ -18,7 +18,7 @@ naver 시세와 DART 재무를 번갈아 순차로 돌았다. **DART 의 안전 
 명단은 목록 JSON 이든 C1 `핵심표본.json`(핵심 · 예비 · 운영 동종 전용 · 컷통과_전체)이든 된다. 거를 회사가 있거나
 핵심표본 꼴이면 하위 도구에는 `_raw/peers/_사슬명단_{표본}.json`(위험 동종 목록)을 넘긴다.
 
-**컷은 이 사슬의 소유가 아니다** — 선언한 기준으로 사람이 자른다(유사기업-선정 스킬).
+**컷은 이 사슬의 소유가 아니다** — 선언한 기준으로 사람이 자른다.
 사슬은 층 사이의 수집만 묶는다:
 
     python 스크립트/dart_peer_사슬.py --단계 중간 --명단 1차통과.json --기준일 20260630 --년도 2026
@@ -244,7 +244,10 @@ def main():
     ap.add_argument("--단계", required=True, choices=["중간", "비싼", "운영", "전부"],
                     help="운영 = peer_운영지표.py(운영 동종의 운영 지표 · CP2b). 전부 = 중간 → 비싼 → 운영")
     ap.add_argument("--명단", required=True)
-    ap.add_argument("--기준일", required=True, help="YYYYMMDD")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", required=True, help="YYYYMMDD", type=_날짜인자.인자형("ymd"))
     ap.add_argument("--년도", required=True, help="주식수·재무 사업연도 (예: 2026)")
     ap.add_argument("--보고서", default="11012", help="11011 사업 / 11012 반기 / 11013·11014 분기")
     ap.add_argument("--대상", default=None,

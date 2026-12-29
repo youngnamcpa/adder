@@ -115,7 +115,10 @@ def main(argv=None):
     import argparse                                  # noqa: PLC0415
     ap = argparse.ArgumentParser(description="무차입 세율 단일 출처 조회", allow_abbrev=False)
     ap.add_argument("--국가", required=True)
-    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", "--평가기준일", dest="기준일", required=True, help="평가기준일 T(분석일 · 시장 쪽 — 종가 · 시가총액 · 주식수 · 베타 창 끝 · 환율 · 법령 시행일) YYYY-MM-DD", type=_날짜인자.인자형("iso"))
     ap.add_argument("--영업이익", type=float, default=None)
     a = ap.parse_args(argv)
     r = 회사세율(a.국가, a.기준일, a.영업이익) if a.영업이익 is not None else 공통세율(a.국가, a.기준일)

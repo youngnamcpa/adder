@@ -359,11 +359,6 @@ def _부분선(pts, p):
 
 
 
-def _투(o):
-    """불투명도 속성 — 1 이면 빈 글(정적 그림과 같은 글이 나오게), 그 아래면 opacity 속성."""
-    return "" if o is None or o >= 1 else ' opacity="%.3f"' % max(0.0, o)
-
-
 def _진(진행, 키, 기본=1.0):
     """진행 값 하나 — 없으면 기본(1 = 다 된 상태 = 정적 그림)."""
     v = (진행 or {}).get(키)
@@ -504,10 +499,6 @@ def 신호(표들, 제목=""):
         s.append("</div></li>")
     s.append("</ul>")
     return "".join(s)
-
-
-def _줄임(글, n):
-    return 글 if len(글) <= n else 글[:n - 1] + "…"
 
 
 def 폭포(표들, 제목=""):
@@ -1149,11 +1140,10 @@ def 토네이도줄(표들):
         줄.append(dict({"이름": 이름, "범위": 칸[0], "낮글": 칸[1], "높글": 칸[2], "낮": 수읽기(칸[1]), "높": 수읽기(칸[2])}, **율))
     if 기 is None:
         return None, "", []
+    from 레터이야기 import 주당폭                            # noqa: PLC0415
     줄 = [d for d in 줄 if d["낮"] is not None or d["높"] is not None]
     for d in 줄:
-        lo = d["낮"] if d["낮"] is not None else 기
-        hi = d["높"] if d["높"] is not None else 기
-        d["폭"] = max(lo, hi, 기) - min(lo, hi, 기)
+        d["폭"] = 주당폭(기, (d["낮"], d["높"]))
     줄.sort(key=lambda d: -d["폭"])
     return 기, 기글, 줄
 
@@ -1266,24 +1256,9 @@ CSS = """
 .viz .vz-bracket{fill:none; stroke:var(--ink); stroke-width:1.2}
 .viz .vz-track{stroke:var(--vz-ctx); stroke-width:1}
 .viz .vz-base{fill:none; stroke:var(--ink); stroke-width:1.5}
-.motion-fig{margin:1.6rem 0}
-.motion-ctl{display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.45rem; max-width:560px; margin:.35rem 0 .1rem}
-.motion-ctl button{font:500 13px/1.2 var(--sans); color:var(--ink-2); background:var(--paper);
-  border:1px solid var(--rule-2); border-radius:3px; padding:.35rem .7rem; min-height:34px; display:inline-flex; align-items:center; gap:.4rem;
-  cursor:pointer; font-variant-numeric:tabular-nums}
-.motion-ctl button:hover{color:var(--ink); border-color:var(--muted)}
-.motion-ctl button:disabled{opacity:.45; cursor:default}
-.motion-ctl button svg{width:10px; height:10px; fill:currentColor; flex:none}
-.motion-ctl .m-dots{display:inline-flex; gap:5px; margin-right:.2rem} .motion-ctl .m-dots i{width:7px; height:7px; border-radius:50%; background:var(--rule-2)}
-.motion-ctl .m-dots i.on{background:var(--accent)}
-.motion-ctl [hidden]{display:none !important}
-.motion-ctl .m-say{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
-@media (pointer:coarse){ .motion-ctl button{min-height:44px; min-width:44px} }
-.to-top.motion-near{opacity:0 !important; pointer-events:none !important}
 h2 small.old{display:block; font-family:var(--sans); font-size:.82rem; font-weight:400; color:var(--muted);
   margin-top:.2rem; letter-spacing:0}
-@media (prefers-reduced-motion: reduce){ .motion-ctl{display:none !important} }
-@media print{ .motion-ctl{display:none !important} .viz-fig .viz.viz-narrow{display:none !important} .viz-fig .viz.viz-wide{display:block !important} }
+@media print{ .viz-fig .viz.viz-narrow{display:none !important} .viz-fig .viz.viz-wide{display:block !important} }
 .viz .viz-up{fill:var(--s1)} .viz .viz-down{fill:var(--s2)}
 .viz-signals{list-style:none; padding:0; margin:.6rem 0}
 .viz-signals li{display:flex; gap:.7rem; padding:.7rem 0; border-top:1px solid var(--rule)}

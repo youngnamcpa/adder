@@ -646,8 +646,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(allow_abbrev=False, description="관세청 품목별 수출로 남은 분기 매출을 먼저 보고 ADDER 추정과 맞댄다(값 불변)")
     ap.add_argument("가정", nargs="?")
     ap.add_argument("--회사", help="고유번호(없으면 가정 곁 _raw/dart_기업개황.json)")
-    ap.add_argument("--기준일")
-    ap.add_argument("--재무기준일")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--기준일", type=_날짜인자.인자형("iso"))
+    ap.add_argument("--재무기준일", type=_날짜인자.인자형("iso"))
     ap.add_argument("--작업", help="조사 모드 작업 폴더(기본 지금 폴더)")
     ap.add_argument("--hs", action="append", default=[], help="자동 후보 곁에 더할 HS(근거 「지정」)")
     ap.add_argument("--설정")

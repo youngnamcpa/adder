@@ -200,7 +200,10 @@ def main():
     ap.add_argument("--까지", help="YYYYMMDD — 창의 끝 = 평가기준일 T(재무기준일이 아니다)")
     ap.add_argument("--일봉", action="store_true", help="기간 지정 창구를 일봉으로")
     ap.add_argument("--창년", type=int, default=5, help="회귀 창 사양 해 수(기본 5) — 표본 부족 경보의 기준")
-    ap.add_argument("--날짜", "--평가기준일", dest="날짜", help="YYYYMMDD — 그날(없으면 그 앞 마지막 거래일)의 종가를 한 줄로 찍는다(평가기준일 T 종가)")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
+    ap.add_argument("--날짜", "--평가기준일", dest="날짜", help="YYYYMMDD — 그날(없으면 그 앞 마지막 거래일)의 종가를 한 줄로 찍는다(평가기준일 T 종가)", type=_날짜인자.인자형("ymd"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 비운 --날짜(일봉) · --까지(기간 지정)를 기준일.py 의 평가기준일 T 로")
     ap.add_argument("--출력", default=None,
                     help="저장 폴더(기본 _raw/peers). 대상 종가만 받을 때는 C2 소유 폴더 대신 본선 폴더 _raw/시세 를 준다(평가기준일 종가를 읽는 곳)")

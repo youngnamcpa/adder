@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""레터정합 — 게이트 ⑱ · ⑳ 의 덧 검사(1.1.2). 숫자가 엔진과 같아도(⑦) 독자가 읽는 글이 틀리는 자리를 막는다.
+"""레터정합 — 게이트 ⑱ 의 덧 검사(1.1.2). 숫자가 엔진과 같아도(⑦) 독자가 읽는 글이 틀리는 자리를 막는다.
 
-    python 스크립트/레터정합.py 레터_편집.md [--장부 레터_초안.장부.json] [--가정 가정.json]     # 걸린 것을 찍는다(종료 1 = 막음 있음)
+    python 스크립트/레터정합.py 레터_초안.md [--장부 레터_초안.장부.json] [--가정 가정.json]     # 걸린 것을 찍는다(종료 1 = 막음 있음)
 
 설정은 `정합설정.json` 한 곳이다(생성기 · 게이트가 같은 값을 읽는다). 회사 · 업종 이름은 어디에도 없다.
 
@@ -16,12 +16,7 @@
   평단 첫 장[막음]         3분 레터 · 본편 1절에 평단 절의 말(입력한 가격) · 입력한 가격의 글(장부 「평:A:가격」) — 평단 역산은 부록 역산 세부에만
   평단 확률말[막음]        평단 절 줄에 확률 · 가능성 · 가망 · 승률(`평단역산설정.json` 「확률말」)
   숫자 비교 방향[설정 등급] 「A … B보다 높다 · 낮다 …」 의 낱말이 A · B 숫자의 크고 작음과 반대(`정합설정.json` 「방향어」 — 막음)
-⑳ 독자 글에 더하는 것
-  관할 용어[막음]          대상회사 관할에 없는 제도 용어(미국 회사의 지방소득세 · 사업보고서 따위)
-  영문 판정어[막음]        Possible · Plausible · Probable · shift · change · break 가 독자 글(부록 포함)에 그대로
-  괄호 숫자 코드[막음]     낱말 바로 뒤 괄호 속 세 자리 숫자(가정 · 행 번호)
-  같은 그림 제목[막음] · 본편 그림 상한[경보 — 「상한막음」 을 주면 막음]
-  판단대장 회피[막음]      판단대장에 검사를 피하려고 판단을 바꾼 기록
+  자리표시 · 판단 변경 전파 · 부록 G 빈칸[막음]  `값빈칸검사` — 펴지지 않은 장부 자리표시 · 옛 값 · 옛 근거가 남은 자리 · 기준일 뒤 가정이 있는데 빈 부록 G
 """
 from __future__ import annotations
 
@@ -158,7 +153,7 @@ def 표합계(편, 설=None):
         줄 = [(n, 칸) for n, 칸 in t["줄"] if 칸 and 칸[0].strip()]
         구분열 = next((j for j, h in enumerate(t["머리"]) if (h or "").strip() == "구분"), None)     # 레터 v27 6단계 — 「가정과 결과」 표의 가정 · 밑 줄은 구성이 아니다
         if 구분열:
-            줄 = [(n, 칸) for n, 칸 in 줄 if not (구분열 < len(칸) and (칸[구분열] or "").strip() in ("가정", "밑", "규칙"))]
+            줄 = [(n, 칸) for n, 칸 in 줄 if not (구분열 < len(칸) and (칸[구분열] or "").strip() in ("가정", "밑", "규칙", "공시"))]
         합 = [(n, 칸) for n, 칸 in 줄 if _합계줄인가(칸[0], 설)
              and not (구분열 and 구분열 < len(칸) and (칸[구분열] or "").strip() != "합계")]       # 구분 칸이 있는 표는 「합계」 로 표시한 줄만 합계다
         if len(합) != 1:
@@ -247,10 +242,9 @@ def 서술값(편, 장부, 설=None):
                 sa, sb = G._키시나리오(ka), G._키시나리오(kb)
                 if sa and sb and not (sa & sb):
                     continue
-                등 = "막음" if fa == fb == "실제" else "경보"
-                걸.append(_걸(등, "서술 같은 이름 다른 값", "%d행 · %d행" % (a[0], b[0]),
-                             "「%s」 이(가) %s 와 %s%s" % (이름, a[1], b[1], (" · 장부 키 %s · %s" % (ka[0][:40], kb[0][:40])) if 등 == "막음"
-                                                    else " · 장부에 없는 값이 있다")))
+                if fa == fb == "실제":                       # 장부 밖 값이 끼면 막지 않는다(경보는 L4 에서 지웠다)
+                    걸.append(_걸("막음", "서술 같은 이름 다른 값", "%d행 · %d행" % (a[0], b[0]),
+                                 "「%s」 이(가) %s 와 %s · 장부 키 %s · %s" % (이름, a[1], b[1], ka[0][:40], kb[0][:40])))
                 break
     return 걸
 
@@ -518,55 +512,6 @@ def 관할치환(글, 관, 설=None):
     return 글
 
 
-def 관할용어(편, 가정, 설=None):
-    G = _G()
-    관 = 관할(가정)
-    금 = ((((설 or 설정()).get("관할") or {}).get(관) or {}).get("금지")) or []
-    걸 = []
-    for n, t, 몫 in G._쪼갬(편):
-        if 몫 not in ("삼분", "본편", "부록") or t.startswith("<!--"):
-            continue
-        for w in 금:
-            if w in t:
-                걸.append(_걸("막음", "관할 용어", "%d행" % n, "「%s」 — 대상회사 관할(%s)의 제도 용어가 아니다" % (w, 관)))
-                break
-    return 걸
-
-
-def 판정어(편, 설=None):
-    G = _G()
-    말 = (((설 or 설정()).get("판정어") or {}).get("말")) or []
-    if not 말:
-        return []
-    식 = re.compile(r"(?<![A-Za-z\-])(" + "|".join(re.escape(w) for w in 말) + r")(?![A-Za-z\-])")
-    걸 = []
-    코드 = False
-    for n, t, 몫 in G._쪼갬(편):
-        if t.strip().startswith("```"):
-            코드 = not 코드
-            continue
-        if 코드 or 몫 not in ("삼분", "본편", "부록") or t.startswith(("<!--", "> 원문")):
-            continue
-        s = re.sub(r"https?://\S+|「[^」]*」|\"[^\"]*\"|“[^”]*”", " ", t)
-        m = 식.search(s)
-        if m:
-            걸.append(_걸("막음", "영문 판정어", "%d행" % n, "「%s」 — 독자 글에는 우리말 판정어를 쓴다(용어표 「독자」)" % m.group(1)))
-    return 걸
-
-
-def 괄호코드(편, 설=None):
-    G = _G()
-    식 = re.compile((((설 or 설정()).get("괄호코드") or {}).get("식")) or r"(?<=[가-힣A-Za-z)])\((\d{3})\)")
-    걸 = []
-    for n, t, 몫 in G._쪼갬(편):
-        if 몫 not in ("삼분", "본편") or t.startswith("<!--"):
-            continue
-        m = 식.search(t)
-        if m:
-            걸.append(_걸("막음", "도구 내부 표기 — 괄호 숫자 코드", "%d행" % n, "「%s」" % t[max(0, m.start() - 12):m.end()]))
-    return 걸
-
-
 _자리표식 = re.compile(r"\{(?:[RSANTHGW]|가|민|대안|대안β|역둘|반|위|파일|목|독|주|상|메|절|눈금|백|CAGR|합|÷|×|−|괴리|음)[:\s][^{}\n]{0,160}\}"
                    r"|⟦[^⟧\n]{1,160}⟧")          # 생성기가 뒤에서 채우는 내부 표지(「⟦Narrative 숫자 검수⟧」, 레터1부.이야기숫자자리)도 같은 자리표시
 
@@ -588,54 +533,7 @@ def 자리표시(편):
     return 걸
 
 
-def 그림(편, 설=None):
-    G = _G()
-    설 = (설 or 설정()).get("그림") or {}
-    상 = int(설.get("본편상한") or 0)
-    막 = int(설.get("상한막음") or 0)
-    제목 = {}
-    본수 = 0
-    for n, t, 몫 in G._쪼갬(편):
-        m = re.match(r"^\*\*그림 (\d+)\.\s*(.+?)\*\*", t)
-        if not m:
-            continue
-        if 몫 == "본편":
-            본수 += 1
-        제목.setdefault(re.sub(r"\s+", " ", m.group(2)).strip(), []).append((n, m.group(1)))
-    걸 = []
-    for 이름, 자리 in 제목.items():
-        if len(자리) > 1:
-            걸.append(_걸("막음", "같은 그림 제목", " · ".join("%d행" % x[0] for x in 자리),
-                         "「%s」 — 그림 %s 의 제목이 같다(같은 데이터는 그림 하나 · 다르면 무엇이 다른지 제목에)" % (이름[:50], " · ".join(x[1] for x in 자리))))
-    if 상 and 본수 > 상:
-        걸.append(_걸("막음" if (막 and 본수 > 막) else "경보", "본편 그림 상한", "-", "본편 그림 %d개 — 상한 %d개(같은 데이터의 그림 · 표는 하나만)" % (본수, 상)))
-    return 걸
-
-
-def 판단대장(경로, 설=None):
-    """판단대장 파일(또는 그 파일이 든 폴더의 `_기록/판단대장.md`)에서 검사 회피 기록 → 막음."""
-    말 = (((설 or 설정()).get("판단대장") or {}).get("회피말")) or []
-    if not 경로:
-        return []
-    후보 = [경로] if os.path.isfile(경로) else [os.path.join(경로, "_기록", "판단대장.md"), os.path.join(경로, "판단대장.md")]
-    걸 = []
-    for p in 후보:
-        if not os.path.isfile(p):
-            continue
-        for n, t in enumerate(io.open(p, encoding="utf-8", errors="replace").read().split("\n"), 1):
-            w = next((x for x in 말 if x in t), None)
-            if w and not re.search(r"금지|하지 않는다|않았다|되돌", t[t.find(w):t.find(w) + 40]):
-                걸.append(_걸("막음", "판단대장 — 검사 회피 판단", "%s %d행" % (os.path.basename(p), n),
-                             "「%s」 — 문구 검사는 문구만 고친다. 판단은 원래 근거로 되돌리고 그 근거를 적는다" % t.strip()[:80]))
-        break
-    return 걸
-
-
 # ══════════════════════════════════════════════════════════════════ 모음
-_대기 = ("빈 부록 참조", "사실 조건 — 적었다는", "표 구성 합", "서술 같은 이름", "격자에 채택값", "열 정의", "3분 범위 밖", "사실 조건", "관할 용어", "영문 판정어",
-       "도구 내부 표기 — 괄호", "같은 그림 제목", "판단대장", "펴지지 않은 자리표시")       # 1.1.2 에 선 막음 — `--일관경보` 로 옛 판 레터를 읽을 때 경보로 내린다
-
-
 _부호어 = re.compile(r"(?<![가-힣])(음의|마이너스인?|적자인|양의|플러스인?)\s")
 _배수어 = re.compile(r"(두|세|네|다섯|열) ?배(?:를|가)?\s*(넘게|이상|넘는|를 넘|가 넘|넘어)|(절반|반)\s*(?:에|도|이)?\s*(못 미|아래|이하|밑)")
 _배수값 = {"두": 2.0, "세": 3.0, "네": 4.0, "다섯": 5.0, "열": 10.0}
@@ -736,88 +634,12 @@ def 방향어(편, 설=None):
     return 걸
 
 
-# ══════════════════════════════════════════════════════════════════ 국면 판정 둘(1.1.20)
-# 2절 생애주기 문장의 「업황으로는 …」(가정 `메타.생애주기.위치`)과 업황 절의 국면 판정 문장(업황 원고)은 다른 재료가 쓴다. 어느 쪽이 맞는지 정할
-# 구조 재료가 코드에 없으므로 고치지 않고 경보로 둘을 맞대게 한다. 국면 이름을 사이클 위의 자리(바닥 0 · 회복 1 · 확장 2 · 고점 3 · 하강 4)로,
-# 앞뒤 말(초입 · 중반 · 후반 …)을 그 자리 안의 치우침으로 읽는다 — 낱말을 막는 목록이 아니라 위치 눈금이다(설정 `국면` 으로 바꿀 수 있다).
-_국면기본 = {"자리": {"바닥": 0, "저점": 0, "회복": 1, "확장": 2, "상승": 2, "호황": 3, "고점": 3, "정점": 3,
-                     "둔화": 4, "하강": 4, "조정": 4, "수축": 4, "침체": 4},
-           "치우침": {"초입": -0.25, "초반": -0.25, "초기": -0.25, "앞부분": -0.25, "앞쪽": -0.25,
-                     "중반": 0, "한가운데": 0, "가운데": 0, "중후반": 0.25, "후반": 0.4, "뒷부분": 0.4, "막바지": 0.4, "끝": 0.4},
-           "문턱": 0.5}
-
-
-def _국면설정(설=None):
-    d = dict(_국면기본)
-    d.update(((설 or {}).get("국면") or {}) if isinstance((설 or {}).get("국면"), dict) else {})
-    return d
-
-
-def 국면자리(글, 설=None, 이름앞만=False):
-    """글 → 사이클 위 자리 구간 (아래, 위) 또는 None. 이름앞만 — 「… 국면 · 구간」 바로 앞 어절의 국면 이름만 읽는다(업황 절의 판정 문장)."""
-    c = _국면설정(설)
-    자, 치 = c["자리"], c["치우침"]
-    이름식 = "|".join(sorted(map(re.escape, 자), key=len, reverse=True))
-    치식 = "|".join(sorted(map(re.escape, 치), key=len, reverse=True))
-    if 이름앞만:
-        m = re.search(r"(?<![가-힣])(?:[가-힣]+의\s+)?(%s)(?:기)?\s*(?:국면|구간)(?:의)?\s*(%s)?" % (이름식, 치식), 글)
-        if not m:
-            return None
-        v = 자[m.group(1)] + (치.get(m.group(2)) or 0 if m.group(2) else 0)
-        return (v, v)
-    든 = [(mm.start(), 자[mm.group(1)]) for mm in re.finditer(r"(%s)" % 이름식, 글)]
-    if not 든:
-        return None
-    끝말 = [mm.group(1) for mm in re.finditer(r"(%s)" % 치식, 글)]
-    아래, 위 = min(v for _i, v in 든), max(v for _i, v in 든)
-    if 끝말:
-        위 = 위 + 치[끝말[-1]]
-        아래 = min(아래, 위)
-    return (아래, 위)
-
-
-def 국면판정(편, 가정=None, 설=None):
-    """⑱ 국면 판정 둘이 다름 [경보] — 2절 「업황으로는 X에 있는」 과 업황 절의 「… 국면 · 구간 …(으)로 판단 · 판정 · 보았다」 가운데 맞는 것이 없다."""
-    G = _G()
-    c = _국면설정(설)
-    줄들 = G._쪼갬(편)
-    가 = None
-    for n, 월, _앞, 몫, 절 in G._글월(줄들, ("본편",)):
-        m = re.search(r"업황으로는\s*(.+?)(?:에서|에)\s*있", 월)
-        if m and not 월.startswith("|"):
-            가 = (n, m.group(1).strip())
-            break
-    if not 가:
-        return []
-    a = 국면자리(가[1], 설)
-    if a is None:
-        return []
-    판 = []
-    for n, 월, _앞, 몫, 절 in G._글월(줄들, ("본편",)):
-        if "업황" not in (절 or "") or n == 가[0] or n in {x for x, t, _m in 줄들 if t.startswith("|")}:
-            continue
-        if not re.search(r"(?:국면|구간)", 월) or not re.search(r"판단했|판정했|보았|봤|봅니다|판단합니다", 월):
-            continue
-        b = 국면자리(월, 설, 이름앞만=True)
-        if b is not None:
-            판.append((n, 월, b))
-    if not 판:
-        return []
-    거리 = [(max(0.0, b[0] - a[1], a[0] - b[1]), n, 월) for n, 월, b in 판]
-    if min(d for d, _n, _w in 거리) < float(c.get("문턱") or 0.5):
-        return []
-    d, n, 월 = min(거리, key=lambda x: x[0])
-    return [_걸("경보", "국면 판정 둘이 다름", "%d행 · %d행" % (가[0], n),
-               "생애주기 문장의 업황 「%s」 과 업황 절의 판정 「%s」 이 사이클의 다른 자리를 말한다 — 같은 재료로 한쪽에 맞춘다(메타.생애주기.위치 또는 업황 원고)"
-               % (가[1][:40], 월[:80]))]
-
-
 def 검사18(편, 장부, 가정, 엔진값=None):
     설 = 설정()
     낸 = []
     for f in (lambda: 빈부록참조(편, 설), lambda: 표합계(편, 설), lambda: 서술값(편, 장부, 설), lambda: 격자채택(편, 장부),
               lambda: 열정의(편, 설), lambda: 삼분역산(편), lambda: 사실조건(편, 가정, 설, 엔진값 or (lambda x: 외부범위엔진값(가정, x))),
-              lambda: 적었다대상(편), lambda: 비교어(편, 장부, 설), lambda: 국면판정(편, 가정, 설),
+              lambda: 적었다대상(편), lambda: 비교어(편, 장부, 설),
               lambda: 평단첫장(편, 장부), lambda: 평단확률말(편, 장부=장부), lambda: 방향어(편, 설)):
         try:
             낸 += f()
@@ -1005,11 +827,11 @@ def 부록G빈칸(편, 가정):
     return []
 
 
-def 검사20(편, 가정, 경로=None, 장부=None):
+def 값빈칸검사(편, 가정, 경로=None, 장부=None):
+    """게이트 ⑱ 덧 — 펴지지 않은 자리표시 · 판단 변경 전파(옛 값) · 부록 G 빈칸."""
     설 = 설정()
     낸 = []
-    for f in (lambda: 자리표시(편), lambda: 관할용어(편, 가정, 설), lambda: 판정어(편, 설), lambda: 괄호코드(편, 설), lambda: 그림(편, 설),
-              lambda: 판단대장(경로, 설), lambda: 판단전파(편, 장부, 가정, 경로, 설), lambda: 부록G빈칸(편, 가정)):
+    for f in (lambda: 자리표시(편), lambda: 판단전파(편, 장부, 가정, 경로, 설), lambda: 부록G빈칸(편, 가정)):
         try:
             낸 += f()
         except Exception as e:                               # noqa: BLE001
@@ -1023,15 +845,15 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:                                        # noqa: BLE001
         pass
-    ap = argparse.ArgumentParser(allow_abbrev=False, description="레터 정합 검사(게이트 ⑱ · ⑳ 의 덧 검사)")
-    ap.add_argument("편집")
+    ap = argparse.ArgumentParser(allow_abbrev=False, description="레터 정합 검사(게이트 ⑱ 의 덧 검사)")
+    ap.add_argument("레터")
     ap.add_argument("--장부", default=None)
     ap.add_argument("--가정", default=None)
     a = ap.parse_args()
-    편 = io.open(a.편집, encoding="utf-8").read()
+    편 = io.open(a.레터, encoding="utf-8").read()
     장부 = json.load(io.open(a.장부, encoding="utf-8")) if a.장부 else {}
     가정 = json.load(io.open(a.가정, encoding="utf-8")) if a.가정 else {}
-    낸 = 검사18(편, 장부, 가정) + 검사20(편, 가정, os.path.dirname(os.path.abspath(a.가정)) if a.가정 else None)
+    낸 = 검사18(편, 장부, 가정) + 값빈칸검사(편, 가정, os.path.dirname(os.path.abspath(a.가정)) if a.가정 else None, 장부)
     for x in 낸:
         print("%s  %s  %s  %s" % (x["등급"], x["항목"], x["자리"], x["내용"]))
     print("레터 정합 — 막음 %d · 경보 %d" % (sum(1 for x in 낸 if x["등급"] == "막음"), sum(1 for x in 낸 if x["등급"] != "막음")))

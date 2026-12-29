@@ -110,8 +110,11 @@ def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--tickers", required=True)
     ap.add_argument("--forms", default="10-Q,10-K,20-F")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", default=None, help="평가기준일 T YYYY-MM-DD — 주면 T 이하에 제출된 정기 서류 가운데 보고 기간 끝이 가장 늦은 것의 표지를 읽는다"
-                                                 "(주식수는 T 에 알 수 있던 값 · 날짜 둘). T 이하 제출이 없을 때만 기준일 무렵 보고서(「기준일뒤」 표지)")
+                                                 "(주식수는 T 에 알 수 있던 값 · 날짜 둘). T 이하 제출이 없을 때만 기준일 무렵 보고서(「기준일뒤」 표지)", type=_날짜인자.인자형("iso"))
     a = ap.parse_args()
     폼순 = [x.strip() for x in a.forms.split(",")]
     for t in [x.strip().upper() for x in a.tickers.split(",") if x.strip()]:

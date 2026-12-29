@@ -274,11 +274,14 @@ def main():
     _본체면멈춘다(os.path.dirname(OUT))
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--ticker", required=True, help="예: PLTR")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", "--재무기준일", dest="기준일",
                     help="재무기준일 F YYYY-MM-DD — 주면 기준일 분기 보고 · 직전 · 연차 · 뒤 첫 보고를 고른다(없으면 최신 둘). "
-                         "평가기준일 전에 제출된 마지막 정기 보고의 기간 끝 · 옛 이름 --기준일 은 지금 뜻 그대로다")
+                         "평가기준일 전에 제출된 마지막 정기 보고의 기간 끝 · 옛 이름 --기준일 은 지금 뜻 그대로다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--평가기준일", default=None,
-                    help="평가기준일 T YYYY-MM-DD(분석일): 접수일이 T 뒤인 제출물 · companyfacts 사실을 빼고 저장한다(시점 자료). 재무기준일 점검(경보)에도 쓴다")
+                    help="평가기준일 T YYYY-MM-DD(분석일): 접수일이 T 뒤인 제출물 · companyfacts 사실을 빼고 저장한다(시점 자료). 재무기준일 점검(경보)에도 쓴다", type=_날짜인자.인자형("iso"))
     ap.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
     ap.add_argument("--6K상한", dest="육상한", type=int, default=12, help="해외 발행사 6-K 를 몇 건까지 열어 볼지(기본 12)")
     ap.add_argument("--신고서", action="store_true",

@@ -38,7 +38,8 @@ _기본창 = re.compile(r"`?([A-Za-z0-9_가-힣]+\.py)`?[^\n]{0,80}?기본\s*(?:
 
 
 def 문서들(뿌리=ROOT):
-    낸 = [os.path.join(뿌리, x) for x in ("CLAUDE.md", "모델링_프롬프트_집대성.md", "가정_스키마.md", "스캐폴드_구조.md")]
+    낸 = [os.path.join(뿌리, x) for x in ("CLAUDE.md", "가정_스키마.md", "스캐폴드_구조.md")]
+    낸 += sorted(glob.glob(os.path.join(뿌리, "규칙", "*.md")))
     낸 += sorted(glob.glob(os.path.join(뿌리, ".claude", "갈래", "*.md")))
     낸 += sorted(glob.glob(os.path.join(뿌리, ".claude", "skills", "*", "SKILL.md")))
     return [p for p in 낸 if os.path.exists(p)]

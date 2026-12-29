@@ -137,8 +137,11 @@ def last_business_day(base: dt.date | None = None, max_back: int = 15) -> tuple[
 
 def main() -> None:
     p = argparse.ArgumentParser(allow_abbrev=False, description="KOFIA 채권시가평가수익률 조회")
+    import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+    import 기준일인자 as _날짜인자
     p.add_argument("--date", "--평가기준일", dest="date",
-                   help="조회일 = 평가기준일 T YYYY-MM-DD(재무기준일이 아니다). 생략하면 --가정 의 평가기준일, 그것도 없으면 최근 영업일")
+                   help="조회일 = 평가기준일 T YYYY-MM-DD(재무기준일이 아니다). 생략하면 --가정 의 평가기준일, 그것도 없으면 최근 영업일", type=_날짜인자.인자형("iso"))
     p.add_argument("--가정", default=None, help="가정 파일 — --date 를 비우면 기준일.py 로 평가기준일 T 를 푼다")
     p.add_argument("--grade", default="BBB+", help="신용등급 (기본 BBB+)")
     p.add_argument("--term", default="10년", help="만기 (기본 10년)")

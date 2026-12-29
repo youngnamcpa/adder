@@ -74,6 +74,7 @@ except Exception:                                    # noqa: BLE001
 if 여기 not in sys.path:
     sys.path.insert(0, 여기)
 from 종료코드 import 통과, 발견, 입력오류  # noqa: E402
+import 쌓기잠금  # noqa: E402
 
 형식 = "원천축적 1"
 정기양식 = ("10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A")
@@ -92,13 +93,15 @@ from 종료코드 import 통과, 발견, 입력오류  # noqa: E402
 xbrl폴더 = "xbrl"                                                              # 미국 XBRL 인스턴스 · 라벨 — `xbrl/<접수번호>.xml` · `_lab.xml`(sec_부문.py)
 xbrl파일꼴 = re.compile(r"^\d{10}-\d{2}-\d{6}(_lab)?\.xml$")
 신고서폴더 = "신고서"                                                           # 국내 신고서 원문 — `신고서/<접수번호>/<접수번호…>` 한 단 더 들어간다
-원문폴더꼴 = r"(사업\d{4}|반기|분기\d?|분기원문|반기원문|사업원문|원문|수시공시원문)$"     # 국내 원문 폴더 — 안의 파일 이름이 접수번호(14자리)로 시작한다
+원문폴더꼴 = r"(사업\d{4}|반기|[13]?분기\d?|분기원문|반기원문|사업원문|원문|수시공시원문)$"     # 국내 원문 폴더 — 안의 파일 이름이 접수번호(14자리)로 시작한다
 접수번호꼴 = re.compile(r"^\d{14}")
 종목풀꼴 = re.compile(r"^cc_([A-Z0-9.\-]+)\.json$")                        # 유사기업 갈래가 받은 다른 회사 companyfacts
 
 
 def 공용뿌리():
-    return (os.environ.get("DCF_공용캐시") or os.environ.get("DCF_SHARED_CACHE")
+    # 1.7 A0: 회사별 축적 자리. 헤드리스 측정은 `DCF_축적캐시` 로 회차 전용 폴더에 돌린다(패널류 공용 캐시는 그대로)
+    import 헤드리스                                             # noqa: PLC0415 — 1.7 A0-4. ASCII 별칭 DCF_ACCUM_CACHE 도 읽는다
+    return (헤드리스.환경("DCF_축적캐시") or os.environ.get("DCF_공용캐시") or os.environ.get("DCF_SHARED_CACHE")
             or os.path.join(os.path.expanduser("~"), ".dcf캐시"))
 
 
@@ -113,6 +116,10 @@ def 회사자리(국가, 종목):
 def 종목정리(국가, 종목):
     s = ("%s" % 종목).strip()
     return s.zfill(6) if 국가.upper() == "KR" and s.isdigit() else s.upper()
+
+
+def _잠금이름(국가, 종목, *_a, **_k):
+    return "원천_%s_%s" % (국가.upper(), 종목정리(국가, 종목))
 
 
 def _지금():
@@ -238,6 +245,7 @@ def _앞서나(a, b):
 
 # ══════════════════════════════════════════════════════════ 넣기 · 씨앗
 
+@쌓기잠금.잡고(_잠금이름)
 def 넣기(국가, 종목, raw, 도구="(회차 _raw)", 종목풀=True, 조용=False):
     """회차 `_raw/` 의 원천을 캐시에 쌓는다 → 요약 dict. 네트워크를 타지 않는다."""
     국가 = 국가.upper()
@@ -245,7 +253,7 @@ def 넣기(국가, 종목, raw, 도구="(회차 _raw)", 종목풀=True, 조용=F
     목p = os.path.join(자리, "목록.json")
     목 = _읽기(목p) or {"형식": 형식, "국가": 국가, "종목": 종목정리(국가, 종목), "파일": {}, "이력": []}
     if 목.get("형식") != 형식:
-        raise ValueError("캐시 목록의 꼴이 다르다(%s ≠ %s) — 옛 캐시는 지우고 다시 쌓는다" % (목.get("형식"), 형식))
+        raise ValueError("캐시 목록의 꼴이 다르다(%s ≠ %s) — 모르는 꼴이라 쓰지 않는다. 지우지 않는다. 캐시를 쓴 판의 키트로 돌거나 캐시 자리를 따로 준다(DCF_공용캐시)" % (목.get("형식"), 형식))
     들어옴 = asof읽기(raw, 국가)
     늦거나같음 = not _앞서나(들어옴, 목.get("asof")) if 목.get("asof") else True
     더, 바, 같, 둠 = 0, 0, 0, 0
@@ -256,10 +264,10 @@ def 넣기(국가, 종목, raw, 도구="(회차 _raw)", 종목풀=True, 조용=F
         dst = os.path.join(자리, 칸.replace("/", os.sep))
         h = _해시(src)
         옛 = 목["파일"].get(칸)
-        if 옛 and 옛.get("sha256") == h:
+        if 옛 and 옛.get("sha256") == h and os.path.isfile(dst) and _해시(dst) == h:      # 목록에만 있고 실물이 없거나 깨졌으면 다시 넣는다
             같 += 1
             continue
-        if 옛 and not 늦거나같음:
+        if 옛 and not 늦거나같음 and 옛.get("sha256") != h:
             둠 += 1                                                  # 들어오는 쪽이 옛 as-of — 캐시의 새것을 덮지 않는다
             continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -299,6 +307,7 @@ def 넣기(국가, 종목, raw, 도구="(회차 _raw)", 종목풀=True, 조용=F
     return 낸
 
 
+@쌓기잠금.잡고(lambda *_a, **_k: "원천_종목풀")
 def 풀넣기(src, 티커):
     """다른 회사의 개념 추출(sec_concept.py 의 `cc_<티커>.json` — **평가기준일마다 값이 다르다**: 파일 안 「기준일」)을 종목풀의
     그 기준일 칸에 — 더 늦게 받은 것만 바꾼다. 기준일이 없는 파일은 넣지 않는다(어느 기준일 값인지 모르면 다른 회차에 잘못 쓰인다). 넣었으면 1."""
@@ -373,10 +382,12 @@ def 기준일대조(raw, 국가, 기준일):
     return 낸
 
 
-def 씨앗(국가, 종목, raw, 덮어쓰기=False, 종목풀=None, 조용=False, 기준일=None):
+@쌓기잠금.잡고(_잠금이름)
+def 씨앗(국가, 종목, raw, 덮어쓰기=False, 종목풀=None, 조용=False, 기준일=None, 거름=None):
     """캐시의 원천을 회차 `_raw/` 로 — 「찾는 순서: `_raw/` → 공용 캐시 → 네트워크」의 둘째 자리.
     이미 있는 파일은 덮지 않는다(`--덮어쓰기`). 무엇을 어디서 가져왔는지 `_raw/원천축적_씨앗.json` 에 남긴다.
-    종목풀 = 평가기준일(YYYY-MM-DD)이면 그 기준일의 다른 회사 개념 추출도 `_raw/peers/` 로 — 기준일이 다른 칸은 쓰지 않는다."""
+    종목풀 = 평가기준일(YYYY-MM-DD)이면 그 기준일의 다른 회사 개념 추출도 `_raw/peers/` 로 — 기준일이 다른 칸은 쓰지 않는다.
+    거름 = 칸 · 목록 줄 · 파일을 받아 안 싣는 까닭이나 None 을 내는 함수. 준 때만 거르고 기록의 「뺌」 에 남긴다(`쌓기.py` 가 평가기준일 뒤 자료를 뺀다)."""
     국가 = 국가.upper()
     자리 = 회사자리(국가, 종목)
     목 = _읽기(os.path.join(자리, "목록.json"))
@@ -385,7 +396,7 @@ def 씨앗(국가, 종목, raw, 덮어쓰기=False, 종목풀=None, 조용=False
             print("씨앗 — 캐시에 %s %s 가 없다(%s)" % (국가, 종목정리(국가, 종목), 자리))
         return None
     os.makedirs(raw, exist_ok=True)
-    옮김, 둠 = [], 0
+    옮김, 둠, 뺌 = [], 0, []
     for 칸, v in sorted(목["파일"].items()):
         상대 = 칸.split("/", 1)[1]
         src = os.path.join(자리, 칸.replace("/", os.sep))
@@ -394,6 +405,10 @@ def 씨앗(국가, 종목, raw, 덮어쓰기=False, 종목풀=None, 조용=False
             continue
         if os.path.exists(dst) and not 덮어쓰기:
             둠 += 1
+            continue
+        까닭 = 거름(칸, v, src) if 거름 else None
+        if 까닭:
+            뺌.append({"파일": 상대, "까닭": 까닭})
             continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)
@@ -412,6 +427,8 @@ def 씨앗(국가, 종목, raw, 덮어쓰기=False, 종목풀=None, 조용=False
     기록 = {"형식": 형식, "일시": _지금(), "국가": 국가, "종목": 목.get("종목"), "캐시": 자리, "asof": 목.get("asof"),
           "조회일": 목.get("조회일"), "옮김": 옮김, "이미있어둠": 둠, "종목풀": 풀,
           "알림": "공용 캐시에서 가져왔다 — 이 회차 폴더에서 새로 받은 것이 아니다. as-of 뒤의 공시는 `원천축적.py 이어받기` 로"}
+    if 거름:
+        기록["뺌"] = 뺌
     if 기준일:
         대 = 기준일대조(raw, 국가, 기준일)
         if 대.get("받기"):
@@ -473,6 +490,7 @@ def 미국받기인자(티커, 기준일=None, 평가기준일=None):
             + (["--평가기준일", 평가기준일] if 평가기준일 and 평가기준일 != 기준일 else []))
 
 
+@쌓기잠금.잡고(lambda *_a, **_k: "원천_작업폴더")          # 작업 폴더가 하나라 두 회차가 함께 받지 못한다
 def 받기(국가, 종목, 기준일=None, 회사=None, 원문해수=6, 조용=False, 평가기준일=None):
     """수집 도구를 작업 폴더에서 돌리고 산출을 캐시에 쌓는다 → 요약 dict(rc 포함)."""
     국가 = 국가.upper()
@@ -533,11 +551,24 @@ def 새공시(국가, 종목, 평가기준일=None):
     import requests                                                 # noqa: PLC0415
     연락 = os.environ.get("SEC_CONTACT_EMAIL")
     if not 연락:
+        import 헤드리스                                             # noqa: PLC0415 — 1.7 A0. 헤드리스 측정이면 멈춘다
+        헤드리스.인증키멈춤("SEC_CONTACT_EMAIL", "미국 회사의 새 정기공시를 확인하지 못한다(원천축적)")
         return None, "SEC_CONTACT_EMAIL 이 환경변수에 없다"
     cik = (목.get("식별") or {}).get("CIK") or a.get("CIK")
-    r = requests.get("https://data.sec.gov/submissions/CIK%010d.json" % int(cik),
-                     headers={"User-Agent": "DCF-research %s" % 연락, "Host": "data.sec.gov"}, timeout=60)
+    import 헤드리스                                                 # noqa: PLC0415 — 1.7 A0-2. 받기 실패는 헤드리스면 멈춘다
+    try:                                                            # 1.7 A0-4. CIK 가 없거나 수가 아니면 TypeError 대신 사유를 적고 멈춘다(헤드리스 2)
+        cik = int(cik)
+    except (TypeError, ValueError):
+        헤드리스.입력멈춤("원천축적.새공시", "캐시 목록.json 에 CIK 가 없다(%r) — 받기부터" % (cik,))
+        return None, "캐시 목록.json 에 CIK 가 없다(%r) — 받기부터" % (cik,)
+    try:
+        r = requests.get("https://data.sec.gov/submissions/CIK%010d.json" % cik,
+                         headers={"User-Agent": "DCF-research %s" % 연락, "Host": "data.sec.gov"}, timeout=60)
+    except requests.RequestException as e:
+        헤드리스.받기멈춤("SEC submissions(원천축적.새공시)", type(e).__name__)
+        return None, "SEC submissions 받기 실패(%s)" % type(e).__name__
     if r.status_code != 200:
+        헤드리스.받기멈춤("SEC submissions(원천축적.새공시)", "응답 %d" % r.status_code)
         return None, "SEC submissions HTTP %d" % r.status_code
     rec = (r.json().get("filings") or {}).get("recent") or {}
     새 = [{"보고서": f, "접수번호": rec["accessionNumber"][i], "접수일": rec["filingDate"][i], "기간": rec["reportDate"][i]}
@@ -556,9 +587,11 @@ def 이어받기(국가, 종목, 기준일=None, 확인만=False, 조용=False, 
         if not 조용:
             print("이어받기 %s %s — 확인 못 함: %s" % (국가, 종목, 까닭))
         return {"국가": 국가, "종목": 종목, "rc": 발견, "까닭": 까닭}
-    목["확인일"] = _지금()
-    목["이력"].append({"일시": 목["확인일"], "동작": "확인", "까닭": 까닭, "새공시": 새})
-    _쓰기(목p, 목)
+    with 쌓기잠금.잠금(_잠금이름(국가, 종목)):
+        목 = _읽기(목p) or 목                                       # 묻는 사이에 다른 회차가 고쳤을 수 있다
+        목["확인일"] = _지금()
+        목["이력"].append({"일시": 목["확인일"], "동작": "확인", "까닭": 까닭, "새공시": 새})
+        _쓰기(목p, 목)
     if not 새:
         if not 조용:
             print("이어받기 %s %s — %s · 받지 않았다(as-of %s)" % (국가, 종목, 까닭, _asof글(목.get("asof"))))
@@ -628,11 +661,14 @@ def main(argv=None):
         if 이름 in ("넣기", "씨앗"):
             p.add_argument("--raw", required=True, help="회차 `_raw/` 폴더")
         if 이름 in ("받기", "이어받기"):
+            import os as _os, sys as _sys                       # 기준일 공통 파서(YYYY-MM-DD · YYYYMMDD → 한 꼴 · 잘못된 날은 종료 2)
+            _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
+            import 기준일인자 as _날짜인자
             p.add_argument("--기준일", "--재무기준일", dest="기준일",
-                           help="재무기준일 F YYYY-MM-DD — 받을 정기 보고의 기간 끝(옛 이름 --기준일 은 지금 뜻 그대로)")
+                           help="재무기준일 F YYYY-MM-DD — 받을 정기 보고의 기간 끝(옛 이름 --기준일 은 지금 뜻 그대로)", type=_날짜인자.인자형("iso"))
         if 이름 in ("받기", "이어받기", "씨앗"):
             p.add_argument("--평가기준일", default=None,
-                           help="평가기준일 T YYYY-MM-DD — 이어받기는 T 까지 제출된 공시만 · 받는 도구의 재무기준일 점검")
+                           help="평가기준일 T YYYY-MM-DD — 이어받기는 T 까지 제출된 공시만 · 받는 도구의 재무기준일 점검", type=_날짜인자.인자형("iso"))
             p.add_argument("--가정", default=None, help="가정 파일 — 날짜 인자를 비우면 기준일.py 로 F · T 를 푼다(F 가 없으면 F = T)")
         if 이름 == "받기":
             p.add_argument("--회사", help="국내 고유번호(8자리) — 없으면 캐시 · corpCode 에서 푼다")
@@ -645,7 +681,7 @@ def main(argv=None):
                            help="그 평가기준일 T 의 다른 회사 개념 추출(cc_<티커>.json)도 `_raw/peers/` 로")
             p.add_argument("--기준일", "--재무기준일", dest="기준일",
                            help="회차 재무기준일 F — 옮긴 원천에 기준일을 담은 분기 보고가 있나 대 보고 없으면 경보 · 받는 명령"
-                                "(옛 이름 --기준일 은 지금 뜻 그대로)")
+                                "(옛 이름 --기준일 은 지금 뜻 그대로)", type=_날짜인자.인자형("iso"))
         if 이름 == "넣기":
             p.add_argument("--종목풀없이", action="store_true")
     p = sp.add_parser("상태", allow_abbrev=False)

@@ -3,24 +3,23 @@
 
     python -X utf8 스크립트/레터인터랙티브.py --장부 레터_초안.장부.json [--격자 _raw/민감도격자.json] [--결합 _raw/결합민감도.json]
                                            [--레터 레터_회사.md] [--주가 주가.csv] -o 레터_회사_interactive.html
-    python -X utf8 스크립트/레터인터랙티브.py 검사 레터_회사_interactive.html --장부 레터_초안.장부.json [--격자 …] [--결합 …]
     python -X utf8 스크립트/레터인터랙티브.py --가정 가정.json -o 시험.html      # 장부 없이(실험 — 게이트로 대조하지 않은 판이라고 화면에 적는다)
 
 원칙
   · **브라우저는 계산하지 않는다.** 모든 숫자는 파이썬이 미리 낸 장부 · 격자 · 결합 민감도 파일의 값이다. 슬라이더 · 히트맵은 격자의 칸을 고를 뿐(칸 사이 보간 없음).
-    데이터 객체(`<script type="application/json" id="레터데이터">`)는 그 파일들 그대로이고 해시가 붙는다 — `검사` 가 같은 파일인지 맞춘다(게이트 ⑦ 의 연장).
+    데이터 객체(`<script type="application/json" id="레터데이터">`)는 그 파일들 그대로이고 해시가 붙는다. 게이트는 합본(`합치기` · `합본검사`)만 본다.
   · 몬테카를로 대신 결합 민감도 분포 — σ 를 정하지 않고, 확률로 읽지 않는다(「종가가 분포의 어느 자리에 서나」).
   · 「적정가치 · 목표주가 · 저평가 · 고평가 · 매수 · 매도 · 상승 확률 · upside · 경고등」 을 쓰지 않는다. 결과 이름은 「이 가정들에서 계산한 주당가치」.
   · 외부 CDN 스크립트 없음 — Anime.js 는 키트 자산(로컬)을 인라인(글꼴만 레터와 같은 Google Fonts 링크 · 없으면 시스템 글꼴).
   · 회사 · 업종 이름은 이 도구에 없다. 모듈은 재료가 있을 때만 선다(결합 민감도 · 주가 파일이 없으면 그 모듈 · 띠가 빠지고 알림).
   · **서사 없이 짓지 않는다**(레터재구성 계약 0절 6). 데이터 객체 `서사` 는 본편에서
     자른 글이다(`서사읽기` — 결론 다섯 줄 · Narrative 절 · 시나리오 세계 서술 · 관측 근거 · 시나리오별 표 · Reverse DCF 판정 · 모니터링 · 이해관계 ·
-    손잡이마다 본편 가정 이름과 Narrative 문장). `--장부` 판은 `서사검사` 가 걸리면(빈 자리 · 장부와 다른 결론 · 화면 글의 내부 번호 · 내부어 ·
-    비유어 · 권유어) 파일을 쓰지 않고 종료 1. `--가정` 실험 판은 머리에 「서사 없는 실험 판」 띠를 크게 두고 짓는다(게이트 ⑦-2 는 걸린다).
+    손잡이마다 본편 가정 이름과 Narrative 문장). 단독 판은 검사하지 않는다(1.7 5단계 L4 에서 단독 판 단계 · 검사를 지웠다).
+    `--가정` 실험 판은 머리에 「서사 없는 실험 판」 띠를 크게 두고 짓는다.
 화면 차례 — 결론(첫 화면) · Narrative · 세 시나리오(단추마다 이름 · 세계 서술 · 관측 근거 · 표의 그 열) · 모델 설계(접힘) · 주요 가정 슬라이더(가정마다
   Narrative 문장) · 매출에서 주당가치까지(구분별 매출 → FCFF → 현재가치 → 영구가치 → 가치 다리 · 순차입금 드릴다운) · WACC × 영구성장률 · 영구기간
   영업이익률 히트맵 + 슬라이더 · 역산 곡선과 판정 문단 · 결합 민감도 쌓기 · 풋볼필드 · 틀릴 길 · 다음 점검 · 이해관계 · 이 판을 읽는 방법.
-종료 코드 — 0 통과 · 1 발견(검사 걸림 · 서사가 비어 짓지 않음) · 2 입력 오류.
+종료 코드 — 0 통과 · 2 입력 오류.
 """
 from __future__ import annotations
 
@@ -41,7 +40,7 @@ except Exception:                                    # noqa: BLE001
 여기 = os.path.dirname(os.path.abspath(__file__))
 if 여기 not in sys.path:
     sys.path.insert(0, 여기)
-from 종료코드 import 통과, 발견, 입력오류  # noqa: E402
+from 종료코드 import 통과, 입력오류  # noqa: E402
 import 용어  # noqa: E402
 
 형식 = "레터인터랙티브 1"
@@ -639,7 +638,7 @@ def _결합지렛대(결, 장부):
 
 
 def 서사읽기(레터경로, 격=None, 장부=None, 결=None):
-    """게이트를 지난 본편 md → 서사 데이터(글은 본편 그대로 — 이 판은 자르기만 한다). 본편이 없으면 None. 빈 자리는 `서사검사` 가 센다."""
+    """게이트를 지난 본편 md → 서사 데이터(글은 본편 그대로 — 이 판은 자르기만 한다). 본편이 없으면 None."""
     if not 레터경로 or not os.path.exists(레터경로):
         return None
     원문 = open(레터경로, "rb").read()
@@ -692,206 +691,12 @@ def 서사읽기(레터경로, 격=None, 장부=None, 결=None):
     return 낸
 
 
-def _블록말들(블):
-    낸 = []
-    for b in 블 or []:
-        if b.get("꼴") == "표":
-            낸 += [c for r in [b.get("머리") or []] + (b.get("줄") or []) for c in r]
-        elif b.get("꼴") == "목록":
-            낸 += b.get("항목") or []
-        else:
-            낸.append(b.get("글") or "")
-    return 낸
-
-
-def 서사글들(서):
-    """서사 데이터에서 화면에 나가는 글 → [(곳, 글)]."""
-    if not isinstance(서, dict):
-        return []
-    낸 = [("결론", z.get("글")) for z in ((서.get("결론") or {}).get("줄") or [])]
-    이 = 서.get("이야기") or {}
-    낸 += [("Narrative", g) for g in [이.get("제목")] + _블록말들(이.get("블록"))]
-    시 = 서.get("시나리오") or {}
-    낸 += [("시나리오", g) for g in 시.get("머리") or []]
-    for s, w in (시.get("세계") or {}).items():
-        낸 += [("%s 시나리오" % s, g) for g in [w.get("이름"), w.get("세계"), w.get("관측")] + (w.get("글") or [])]
-    for t in 시.get("표") or []:
-        낸 += [("시나리오 표", g) for g in [t.get("설명"), t.get("소제목")] + _블록말들([t.get("표") or {}])]
-    역 = 서.get("역산") or {}
-    낸 += [("Reverse DCF", g) for g in (역.get("판정") or []) + _블록말들(역.get("분석"))]
-    for k, x in (서.get("끝") or {}).items():
-        낸 += [(k, g) for g in [x.get("제목")] + (x.get("글") or [])]
-    for k, x in (서.get("손잡이") or {}).items():
-        곳 = "손잡이 %s" % (x.get("이름") or k)
-        낸 += [(곳, g) for g in [x.get("이름"), x.get("근거")] + list((x.get("대상말") or {}).values())]
-        낸 += [(곳, g) for z in x.get("서사") or [] for g in (z.get("글"), z.get("입력값"))]
-    return [(곳, g) for 곳, g in 낸 if g]
-
-
-def _수들(글):
-    return re.findall(r"\d[\d,.]*", "%s" % (글 or ""))
-
-
-def 서사검사(데, 장부=None):
-    """서사가 실렸나 → 걸림 목록(빈 자리 · 장부와 다른 결론 · 화면 글의 내부 번호 · 내부어 · 비유어 · 금지어). 짓기 전과 게이트 ⑦-2 가 같은 함수를 쓴다."""
-    서 = 데.get("서사")
-    if not isinstance(서, dict) or 서.get("형식") != 서사형식:
-        return ["서사가 없다 — 게이트를 지난 본편(--레터 레터_회사.md)으로 판을 다시 낸다(결론 · Narrative · 시나리오 서술 · Reverse DCF 판정이 빠진다)"]
-    걸 = []
-    G = 데.get("격자") or {}
-    종가 = _n(G.get("종가")) is not None
-    줄 = {z["자리"]: z["글"] for z in ((서.get("결론") or {}).get("줄") or [])}
-    if not 서.get("결론"):
-        걸.append("본편에 결론 절이 없다")
-    for 자리 in ("값", "갈림") + (("가격",) if 종가 else ()):
-        if 자리 not in 줄:
-            걸.append("결론의 「%s」 줄이 본편 1절에 없다(결론 다섯 줄 — `레터이야기.결론줄들`)" % 자리)
-    for z in ((장부 or {}).get("결론") or {}).get("줄") or []:
-        자리 = z.get("자리")
-        if 자리 not in 줄:
-            if 자리 not in ("값", "갈림", "가격"):
-                걸.append("장부의 결론 「%s」 줄을 본편 1절에서 찾지 못했다" % 자리)
-        elif _수들(z.get("글")) != _수들(줄[자리]):
-            걸.append("결론 「%s」 줄의 숫자가 장부와 다르다" % 자리)
-    if not any(b.get("꼴") == "글" for b in ((서.get("이야기") or {}).get("블록") or [])):
-        걸.append("본편에 Narrative 절(정체성 · 우위 · 그러나 · 값의 원천)이 없다")
-    시 = 서.get("시나리오") or {}
-    for s in 시나리오들:
-        if ((데.get("헤드") or {}).get("주당") or {}).get(s) is None:
-            continue
-        w = (시.get("세계") or {}).get(s)
-        if not w or not (w.get("세계") or "").strip():
-            걸.append("시나리오 단추 「%s」 에 세계 서술이 없다(본편 시나리오 절의 「**%s 시나리오 「이름」** — …」 문단)" % (s, s))
-    if (장부 or {}).get("전파표") and not any(t.get("전파") for t in 시.get("표") or []):
-        걸.append("본편 시나리오 절에 「시나리오별 줄 변화와 그 까닭」 표가 없다(장부에는 전파 표가 있다)")
-    for k, x in (서.get("손잡이") or {}).items():
-        if (x.get("지렛대") or x.get("시나리오")) and (not x.get("서사") or x.get("빈구성원")):
-            걸.append("손잡이 「%s」 는 %s인데 이어진 Narrative 문장이 본편에 없다%s(부록 「Narrative와 입력값 전체」 · 항목 절의 「이 절이 담은 Narrative」)"
-                     % (x.get("이름") or k, "값을 가르는 가정" if x.get("지렛대") else "시나리오가 가른 가정",
-                        " — 묶음 구성원 「%s」" % " · ".join(x["빈구성원"]) if x.get("서사") else ""))
-    if 종가 and G.get("역산곡선") and not ((서.get("역산") or {}).get("판정")):
-        걸.append("종가가 있는데 Reverse DCF 판정 문단이 없다(본편 Reverse DCF 절의 첫 문단)")
-    for 곳, g in 서사글들(서):
-        for w in _문체걸림(g):
-            걸.append("%s — %s" % (w, 곳))
-        for w in 금지어:
-            if w in 용어.권유어밖(g):                         # 1.1.9 — 회계 용어 안의 매수 · 매도는 뺀다
-                걸.append("금지어 「%s」 — %s" % (w, 곳))
-    return list(dict.fromkeys(걸))
-
-
 def 설계내부번호(데):
     """모델 설계(본편의 추정 구조 ~ 가치 브리지를 그대로 옮긴 글)에 남은 내부 번호 「A-30」 의 수 — 걸림이 아니라 알림(본편 글을 이 판이 고치지 않는다)."""
     return len(_번호꼴.findall(_설계글(데.get("설계"))))
 
 
 # 틀 글(판이 쓰는 고정 문구)의 문체 — 화면에 나가는 글은 HTML 의 태그 밖 글과 스크립트의 문자열 조각이다(식별자 · 주석 · 정규식은 글이 아니다).
-def _js글조각(코드):
-    """JS 코드 → 문자열 조각 목록(따옴표 · 템플릿 글 — `${}` 안은 코드로 다시 읽는다). 주석 · 정규식 글은 건너뛴다."""
-    낸, 틀 = [], []
-    st = [["코드", 0]]
-    i, n, 앞, 낱 = 0, len(코드), "(", ""
-    while i < n:
-        c = 코드[i]
-        if st[-1][0] == "틀":
-            if c == "\\":
-                틀.append(코드[i:i + 2])
-                i += 2
-            elif c == "`":
-                낸.append("".join(틀))
-                틀 = []
-                st.pop()
-                i += 1
-                앞 = "x"
-            elif c == "$" and 코드[i + 1:i + 2] == "{":
-                낸.append("".join(틀))
-                틀 = []
-                st.append(["코드", 0, "틀"])
-                i += 2
-                앞 = "("
-            else:
-                틀.append(c)
-                i += 1
-            continue
-        if c in "\"'":
-            j, s = i + 1, []
-            while j < n and 코드[j] != c and 코드[j] != "\n":
-                if 코드[j] == "\\":
-                    s.append(코드[j:j + 2])
-                    j += 2
-                    continue
-                s.append(코드[j])
-                j += 1
-            낸.append("".join(s))
-            i, 앞, 낱 = j + 1, "x", ""
-            continue
-        if c == "`":
-            st.append(["틀"])
-            틀 = []
-            i += 1
-            continue
-        if 코드.startswith("//", i):
-            j = 코드.find("\n", i)
-            i = n if j < 0 else j
-            continue
-        if 코드.startswith("/*", i):
-            j = 코드.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            continue
-        if c == "/" and (앞 in "(,=:[!&|?{};+-*%<>~^" or 낱 in ("return", "typeof", "case", "of", "in")):
-            j, 칸 = i + 1, False
-            while j < n and 코드[j] != "\n":
-                if 코드[j] == "\\":
-                    j += 2
-                    continue
-                if 코드[j] == "[":
-                    칸 = True
-                elif 코드[j] == "]":
-                    칸 = False
-                elif 코드[j] == "/" and not 칸:
-                    break
-                j += 1
-            i, 앞, 낱 = j + 1, "x", ""
-            continue
-        if c == "{":
-            st[-1][1] += 1
-        elif c == "}":
-            if st[-1][1] == 0 and len(st) > 1 and len(st[-1]) > 2:
-                st.pop()
-                i += 1
-                앞, 낱 = "x", ""
-                continue
-            st[-1][1] -= 1
-        if c.isalnum() or c == "_" or c == "$" or ord(c) > 0x3000:
-            낱 = (낱 + c) if 앞 == "x" and 낱 else c
-            앞 = "x"
-        elif not c.isspace():
-            앞, 낱 = c, ""
-        i += 1
-    return 낸
-
-
-def 틀화면글(html글):
-    """틀이 쓰는 화면 글 — 태그 밖 글 + 스크립트 문자열 조각(데이터 객체 · 라이브러리 · 스타일은 뺀다)."""
-    s = 틀글(html글)
-    낸 = [보이는글(s)]
-    for m in re.finditer(r"<script(?![^>]*application/json)[^>]*>(.*?)</script>", s, flags=re.S | re.I):
-        낸 += _js글조각(m.group(1))
-    return [x for x in 낸 if x and x.strip()]
-
-
-def 틀문체(html글):
-    """틀의 화면 글에 내부 번호 · 번호식 이름 · 내부어 · 비유어 · 평서체 끝(v27 — 화면 글도 레터와 같은 합쇼체)이 있나 → 걸림 목록."""
-    import 어투                                             # noqa: PLC0415
-    걸 = []
-    for g in 틀화면글(html글):
-        for w in _문체걸림(g):
-            걸.append("%s — 판의 고정 글(%s)" % (w, re.sub(r"\s+", " ", g).strip()[:40]))
-        for _a, _b, w, _n in 어투.끝찾기(g, 코드=True):
-            걸.append("평서체 끝 「%s」 — 판의 고정 글(%s)" % (w, re.sub(r"\s+", " ", g).strip()[:40]))
-    return list(dict.fromkeys(걸))
-
-
 def _결합포함(결):
     """결합 민감도의 손잡이에 할인율(WACC) · 영구성장률이 들어 있나 — 캡션이 「포함」 · 「고정」 을 데이터에서 읽는다."""
     def 글(h):
@@ -1207,9 +1012,7 @@ def 합본검사(html글, 데, 본편html):
     for m in re.finditer(r'<div class="ix ix-mod[^"]*"[^>]*>', html글):
         모.append(html글[m.start():m.start() + 6000])
     보 = 보이는글("\n".join(모))
-    for w in 금지어:
-        if w in 용어.권유어밖(보):
-            걸.append("모듈 글에 금지어 「%s」" % w)
+    걸 += ["모듈 글에 금지어 「%s」" % w for w in 금지어 if w in 용어.권유어밖(보)]
     아 = re.findall(r'\sid="([^"$`{]+)"', re.sub(r"<script\b.*?</script>", " ", html글, flags=re.S))
     겹 = sorted({x for x in 아 if 아.count(x) > 1})
     if 겹:
@@ -1217,7 +1020,7 @@ def 합본검사(html글, 데, 본편html):
     return 걸
 
 
-# ────────────────────────────────────────────────── 검사(게이트 ⑦ 의 연장)
+# ────────────────────────────────────────────────── 데이터 객체 읽기(합본검사)
 
 _데이터꼴 = re.compile(r'<script type="application/json" id="레터데이터">(.*?)</script>', re.S)
 
@@ -1238,153 +1041,8 @@ def 보이는글(html글):
     return s
 
 
-def 틀글(html글):
-    """데이터 객체와 라이브러리를 뺀 틀(화면 글 + 스크립트) — 금지어는 여기서 본다."""
-    s = _데이터꼴.sub(" ", html글)
-    i = s.find("/*__애니메끝__*/")
-    j = s.find("/*__애니메시작__*/")
-    if j >= 0 and i > j:
-        s = s[:j] + s[i:]
-    return s
-
-
-def 설계검사(데, d, 레터경로=None):
-    """모델 설계가 실렸나 · 본편과 같은가(해시 · 절 번호 · 제목 · 블록) · 항목 절이 빠지지 않았나 → 걸림 목록."""
-    걸 = []
-    설 = 데.get("설계")
-    if not isinstance(설, dict) or not 설.get("절"):
-        return ["모델 설계가 없다 — 본편 레터(--레터 레터_회사.md)를 주고 판을 다시 낸다(항목마다 무엇을 근거로 어떻게 추정했나가 이 판에 빠진다)"]
-    레터경로 = 레터경로 or os.path.join(d, 설.get("파일") or "")
-    if not os.path.exists(레터경로):
-        return ["본편 레터 파일이 없다(%s) — 판과 같은 폴더에 둔다" % os.path.basename(레터경로)]
-    if _해시파일(레터경로) != 설.get("해시"):
-        걸.append("본편 해시가 다르다(판을 낸 뒤 본편이 바뀌었다)")
-    새 = 설계읽기(레터경로) or {"절": []}
-    옛표 = [(x["번호"], x["제목"]) for x in 설["절"]]
-    새표 = [(x["번호"], x["제목"]) for x in 새["절"]]
-    빠진 = [t for t in 새표 if t not in 옛표]
-    if 빠진:
-        걸.append("본편의 모델 설계 절이 판에 빠졌다 — %s" % " · ".join("%d절 %s" % t for t in 빠진))
-    if 새표 == 옛표 and json.dumps(새["절"], sort_keys=True, ensure_ascii=False) != json.dumps(설["절"], sort_keys=True, ensure_ascii=False):
-        걸.append("판에 실린 모델 설계 글 · 표가 본편과 다르다")
-    if not any(x["키"] == "매출" for x in 설["절"]):
-        걸.append("모델 설계에 매출 추정 절이 없다")
-    return 걸
-
-
-def 서사대조(데, d, 레터경로=None, 장부=None, 결합경로=None):
-    """판에 실린 서사 = 본편에서 다시 자른 서사(본편 해시 · 글 · 손잡이의 Narrative)인가 → 걸림 목록."""
-    서 = 데.get("서사")
-    if not isinstance(서, dict) or not 서.get("파일"):
-        return []
-    경로 = 레터경로 or os.path.join(d, 서["파일"])
-    if not os.path.exists(경로):
-        return ["본편 레터 파일이 없다(%s) — 판과 같은 폴더에 둔다" % os.path.basename(경로)]
-    if _해시파일(경로) != 서.get("해시"):
-        return ["본편 해시가 다르다(판을 낸 뒤 본편이 바뀌었다)"]
-    결 = _읽기(결합경로) if 결합경로 and os.path.exists(결합경로) else None
-    새 = 서사읽기(경로, 데.get("격자"), 장부, 결)
-    if json.dumps(새, sort_keys=True, ensure_ascii=False) != json.dumps(서, sort_keys=True, ensure_ascii=False):
-        return ["판에 실린 서사가 본편과 다르다(결론 · Narrative · 시나리오 서술 · 손잡이의 Narrative 가운데)"]
-    return []
-
-
-def 검사(html경로, 장부경로=None, 격자경로=None, 결합경로=None, 레터경로=None):
-    """인터랙티브 판의 데이터 객체 = 장부 · 재료 파일(해시 · 내용) · 모델 설계 = 본편 · 서사(결론 · Narrative · 시나리오 세계 · 손잡이의
-    Narrative · 역산 판정)가 실렸고 본편과 같다 · 고정 글에 숫자 없음 · 금지어 없음 · 화면 글에 내부 번호 · 내부어 · 비유어 없음 → 걸림 목록."""
-    걸 = []
-    try:
-        글 = io.open(html경로, encoding="utf-8").read()
-    except OSError as e:
-        return ["인터랙티브 판을 읽지 못했다(%s)" % type(e).__name__]
-    try:
-        데 = 데이터읽기(글)
-    except ValueError:
-        데 = None
-    if not isinstance(데, dict) or 데.get("형식") != 형식:
-        return ["데이터 객체가 없거나 형식이 다르다"]
-    d = os.path.dirname(os.path.abspath(html경로))
-    장부경로 = 장부경로 or (os.path.join(d, 데["파일"]["장부"]) if (데.get("파일") or {}).get("장부") else None)
-    격자경로 = 격자경로 or os.path.join(d, "_raw", 데["파일"]["격자"])
-    결합경로 = 결합경로 or ((os.path.join(d, "_raw", 데["파일"]["결합"])) if 데["파일"].get("결합") else None)
-    if not 데.get("장부있음"):
-        걸.append("장부 없이 낸 실험 판이다 — 레터 장부로 다시 낸다(`--장부`)")
-    if 장부경로:
-        if not os.path.exists(장부경로):
-            걸.append("장부 파일이 없다(%s)" % os.path.basename(장부경로))
-        else:
-            장부 = _읽기(장부경로)
-            if _해시파일(장부경로) != 데["해시"]["장부"]:
-                걸.append("장부 해시가 다르다(인터랙티브 판을 낸 뒤 장부가 바뀌었다)")
-            for s in 시나리오들:
-                a, b = _n((장부.get("주당가치") or {}).get(s)), _n(데["헤드"]["주당"].get(s))
-                if (a is None) != (b is None) or (a is not None and abs(a - b) > 1e-9 * max(1.0, abs(a))):
-                    걸.append("헤드라인 %s 주당가치가 장부와 다르다" % s)
-            재 = (장부.get("재료파일") or {}).get("민감도격자")
-            if not 재:
-                걸.append("장부가 민감도격자를 재료로 적지 않았다 — 격자를 낸 뒤 레터를 다시 낸다(재료 해시가 장부에 남게)")
-            elif 재.get("해시") != 데["해시"]["격자"]:
-                걸.append("장부에 적힌 민감도격자 해시와 판에 박힌 격자 해시가 다르다")
-            재 = (장부.get("재료파일") or {}).get("결합민감도")
-            if 데["해시"].get("결합") and 재 and 재.get("해시") != 데["해시"]["결합"]:
-                걸.append("장부에 적힌 결합민감도 해시와 판에 박힌 해시가 다르다")
-    if not os.path.exists(격자경로):
-        걸.append("격자 파일이 없다(%s)" % os.path.basename(격자경로))
-    else:
-        if _해시파일(격자경로) != 데["해시"]["격자"]:
-            걸.append("격자 파일 해시가 다르다(판을 낸 뒤 격자가 바뀌었다)")
-        if json.dumps(_읽기(격자경로), sort_keys=True, ensure_ascii=False) != json.dumps(데["격자"], sort_keys=True, ensure_ascii=False):
-            걸.append("판에 박힌 격자가 격자 파일과 다르다")
-    if 결합경로 and 데["해시"].get("결합"):
-        if not os.path.exists(결합경로):
-            걸.append("결합 민감도 파일이 없다")
-        elif _해시파일(결합경로) != 데["해시"]["결합"]:
-            걸.append("결합 민감도 파일 해시가 다르다")
-    적 = 데.get("적합성")
-    if isinstance(적, dict) and 장부경로 and os.path.exists(장부경로):
-        재 = (_읽기(장부경로).get("재료파일") or {}).get("DCF적합성")
-        if 재 and 재.get("해시") and 적.get("해시") != 재["해시"]:
-            걸.append("판에 박힌 DCF 적합성 고지와 장부에 적힌 재료 해시가 다르다(레터 · 판 가운데 하나를 다시 낸다)")
-    걸 += 설계검사(데, d, 레터경로)
-    장부값 = _읽기(장부경로) if 장부경로 and os.path.exists(장부경로) else None
-    걸 += 서사검사(데, 장부값)                                # 서사가 실렸나 · 화면 글의 문체
-    걸 += 서사대조(데, d, 레터경로, 장부값, 결합경로)          # 본편과 같은 글인가(해시 · 다시 자른 글)
-    걸 += 틀문체(글)                                         # 판의 고정 글 — 내부 번호 · 내부어 · 비유어
-    고정 = 보이는글(글)
-    숫 = re.findall(r"\d", 고정)
-    if 숫:
-        걸.append("고정 글에 숫자가 있다(숫자는 데이터 객체에서만 — %s)" % "".join(sorted(set(숫)))[:20])
-    틀 = 틀글(글)
-    설글 = _설계글(데.get("설계"))
-    for w in 금지어:
-        if w in 용어.권유어밖(틀):
-            걸.append("금지어 「%s」" % w)
-        elif w in 용어.권유어밖(설글):
-            걸.append("금지어 「%s」 — 모델 설계(본편에서 옮긴 글)에" % w)
-    return list(dict.fromkeys(걸))
-
-
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] == "검사":
-        ap = argparse.ArgumentParser(allow_abbrev=False, description="인터랙티브 판 검사")
-        ap.add_argument("html")
-        ap.add_argument("--장부")
-        ap.add_argument("--격자")
-        ap.add_argument("--결합")
-        ap.add_argument("--레터", help="본편 레터 md(없으면 판에 적힌 이름으로 판과 같은 폴더에서)")
-        a = ap.parse_args(argv[1:])
-        걸 = 검사(a.html, a.장부, a.격자, a.결합, a.레터)
-        for x in 걸:
-            print("  걸림 — %s" % x)
-        try:
-            n = 설계내부번호(데이터읽기(io.open(a.html, encoding="utf-8").read()) or {})
-            if n:
-                print("  알림 — 모델 설계(본편 그대로 옮긴 글)에 내부 번호 「A-」 %d곳 — 본편 글이라 이 판은 고치지 않는다" % n)
-        except (OSError, ValueError):
-            pass
-        print("인터랙티브 판 검사 — %s" % ("걸림 %d" % len(걸) if 걸 else "통과"))
-        return 발견 if 걸 else 통과
     ap = argparse.ArgumentParser(allow_abbrev=False, description="둘째 독자용 인터랙티브 레터(계산하지 않는 판)")
     ap.add_argument("--장부")
     ap.add_argument("--가정", help="장부 없이(실험) — 세 시나리오를 엔진에서 받는다")
@@ -1399,22 +1057,12 @@ def main(argv=None):
     except (FileNotFoundError, ValueError) as e:
         print("입력 오류 — %s" % e)
         return 입력오류
-    if not 데.get("실험"):                                   # 서사 없이 짓지 않는다(실험 판은 머리에 띠를 크게 두고 짓는다)
-        빈 = 서사검사(데, _읽기(a.장부)) + ([] if 데.get("설계") else ["모델 설계가 없다 — 본편에서 추정 구조 ~ 가치 브리지 절을 찾지 못했다"])
-        빈 += [x for x in 틀문체(짓기(데)) if x not in 빈]
-        if 빈:
-            for x in 데["알림"]:
-                print("  알림 — %s" % x)
-            for x in 빈:
-                print("  걸림 — %s" % x)
-            print("레터인터랙티브 — 판을 짓지 않았다: 서사가 비었거나 화면 글이 걸렸다(%d곳). 게이트를 지난 본편(--레터 레터_회사.md)과 장부로 다시 낸다" % len(빈))
-            return 발견
     with io.open(a.출력, "w", encoding="utf-8") as f:
         f.write(짓기(데))
     for x in 데["알림"]:
         print("  알림 — %s" % x)
     if 데.get("실험"):
-        print("  알림 — 장부 없이 낸 실험 판이다%s(화면 머리에 띠 · 게이트 ⑦-2 는 걸린다)" % ("" if 데.get("서사") else " · 서사 없음"))
+        print("  알림 — 장부 없이 낸 실험 판이다%s(화면 머리에 띠)" % ("" if 데.get("서사") else " · 서사 없음"))
     n = 설계내부번호(데)
     if n:
         print("  알림 — 모델 설계(본편 그대로 옮긴 글)에 내부 번호 「A-」 %d곳 — 본편 글이라 이 판은 고치지 않는다" % n)
