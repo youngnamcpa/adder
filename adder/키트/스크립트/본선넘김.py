@@ -892,26 +892,6 @@ def _더한값빼기(g, k, 영구=True):
                 벌들[s][c] = 벌들[s][c] - (_더한값(k, s, c) or 0.0)
 
 
-def 더한비용뺀(가정):
-    """회사 계획으로 더한 비용(처분 「반영」 의 유출 · 원가 다리와 원가 비율 칸의 `더한값`)을 예측 해에서 뺀 사본. 더한 비용이 없으면 받은 가정 그대로.
-    목표 영업이익률 규칙이 이 판으로 판매단가와 원가를 맞춘다. 그래야 더한 비용을 판매단가가 도로 메우지 않는다. 영구기간 값은 목표에 든 것으로 보고 빼지 않는다."""
-    뺄 = []
-    for x in 조정줄들(가정):
-        if x.get("처분") != "반영":
-            continue
-        다 = x.get("다리") if isinstance(x.get("다리"), dict) else {}
-        다리칸 = [k for k in (다.get("유출") or []) + (다.get("원가") or []) if isinstance(k, dict)]
-        자리들 = {k.get("자리") for k in 다리칸}
-        뺄 += [k for k in 다리칸 + [k for k in x.get("칸") or [] if _비율칸(k) and k["자리"] not in 자리들]
-              if ("%s" % k.get("자리")).startswith("가정.") and k.get("더한값") is not None]
-    if not 뺄:
-        return 가정
-    g = copy.deepcopy(가정)
-    for k in 뺄:
-        _더한값빼기(g, k, 영구=False)
-    return g
-
-
 def _뺀가정(가정, x, 무엇):
     """투자 건 하나를 뺀 가정. 무엇 = 「비용」(유출의 원가 칸만) · 「금액」(그 가운데 비율 줄이 아닌 칸만) · 「전부」(유출 · 매출 · 원가 다리)."""
     g = copy.deepcopy(가정)

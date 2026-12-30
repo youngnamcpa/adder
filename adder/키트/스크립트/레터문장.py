@@ -21,7 +21,6 @@
 """
 from __future__ import annotations
 
-import difflib
 import io
 import re
 import sys
@@ -456,12 +455,10 @@ def 앞부분점검(글, 원=None):
     return 낸
 
 
-# ══════════════════════════════════════════════════════════════════ ⑯ 결론 다섯 줄
-# (옛 꼴) 본편 1절과 3분 레터 맨 앞(「### 결론」)에 같은 결론 줄(`레터이야기.결론줄들` — 값 · 가격 · 갈림 · 근거 · 틀림)이 선다(새 꼴은 아래 `_결론새꼴`). 값 · 갈림은 늘, 가격은 종가가 있으면
-# (띠에 종가 줄) 두 자리에 다 있어야 하고, 두 자리의 글은 3분 레터의 독자 층 용어 바꿈(`용어.독자로` · `조어로`)만 다르다 — 숫자가 다르면 오류, 말만 다르면 경보.
-# 권유어(목표주가 · 저평가 · 고평가 · 매수 · 매도 · 상승 여력 · 적정가치)가 결론 줄에 있으면 오류. 「# 본편」 이 없는 레터(옛 짜임)에는 걸지 않는다.
+# ══════════════════════════════════════════════════════════════════ ⑯ 결론
+# 결론은 3분 레터(「### 결론」 — 핵심 숫자 표 · 판단 문단) 한 곳에 선다(본편 1절은 지웠다). 그 블록에 권유어가 있으면 오류.
+# 「# 본편」 이 없는 레터(옛 짜임)에는 걸지 않는다. 숫자는 ⑦ 이 장부와 맞댄다.
 결론권유어 = ("목표주가", "저평가", "고평가", "매수", "매도", "상승 여력", "적정가치", "upside")
-_결론수 = re.compile(r"[−\-+]?\d[\d,]*(?:\.\d+)?\s?(?:조 원|억 원|만 원|억 달러|만 달러|%p|%|배|원|달러)?")
 
 
 def _결론독자말(s):
@@ -474,201 +471,29 @@ def _결론독자말(s):
     return re.sub(r"\s+", " ", t).strip()
 
 
-def _결론줄찾기(문단들):
-    import 레터이야기 as N                                   # noqa: PLC0415
-    낸 = {}
-    for 자리 in N.결론자리:
-        머 = N.결론머리[자리]
-        머 = (머,) if isinstance(머, str) else 머
-        x = next(((n, s) for n, s in 문단들 if any(m in s for m in 머)), None)
-        if x:
-            낸[자리] = x
-    return 낸
-
-
-def _종가있나(줄들, 처, 본처, 본끝, 장부):
-    """⑯ 의 가격 줄을 볼 판인가 — 장부(결론의 「가격」 자리 · 종가 키) · 본편 1절의 표 줄 · (옛 짜임) 3분 레터 표 줄에 종가가 있으면 참.
-    3분 레터가 표 하나(손익 요약)로 줄어 「종가」 표 줄이 사라지자 가격 줄 대조가 소리 없이 건너뛰어졌다."""
-    if isinstance(장부, dict):
-        if any(isinstance(z, dict) and z.get("자리") == "가격" for z in ((장부.get("결론") or {}).get("줄") or [])):
-            return True
-        if any(re.search(r"(?:^|:)종가(?::|$)", "%s" % (x.get("키") or "")) for x in 장부.get("숫자") or [] if isinstance(x, dict)):
-            return True
-    if 본처 is not None and any("종가" in x and x.startswith("|") for x in 줄들[본처:본끝]):
-        return True
-    return any("종가" in x and x.startswith("|") for x in 줄들[:처])
-
-
-# 레터 v27 5단계 — 3분 레터의 결론은 핵심 숫자 표(머리 「| 항목 | 값 |」) + 그 회사의 판단과 까닭 문단이다(`레터이야기.삼분결론`). 본편 1절의 결론
-# 줄은 그대로 다섯 줄이다. 새 꼴의 대조: ① 표 줄마다 결론 자리(`레터이야기.결론표자리`)를 찾아 칸의 숫자가 본편 1절 그 자리 줄의 숫자 안에 있는가
-# (이름 · 다음 점검 칸은 글이 그 줄 안에 있는가) — 다르면 오류 ② 3분 레터 문단의 문장마다 본편 1절 결론 줄 안에 있는가 — 숫자가 다르면 오류,
-# 말만 다르면 경보 ③ 본편 1절 줄에서 3분 레터에 문장으로 와야 할 문장(표 · 본편 몫 표지 `레터이야기.결론삼분밖` 밖)이 3분 레터에 있는가 — 없으면 오류
-# ④ 값 · 갈림 · (종가가 있으면) 가격의 표 줄이 있는가.
-_가름 = re.compile(r"(?<=[.!?])\s+")
-
-
-def _수목록(s):
-    return [m.group(0).strip() for m in _결론수.finditer(s) if re.search(r"\d", m.group(0))]
-
-
-def _결론표읽기(줄들, 시, 끝):
-    """3분 레터 「### 결론」 블록의 핵심 숫자 표(머리 「| 항목 | 값 |」) → [(줄 번호, 줄 이름, 칸)]. 표가 없으면 None(옛 꼴 — 결론 다섯 줄)."""
-    for i in range(시, 끝):
-        t = 줄들[i].strip()
-        if t.startswith("|") and [c.strip() for c in t.strip("|").split("|")] == ["항목", "값"]:
-            낸 = []
-            for j in range(i + 1, 끝):
-                u = 줄들[j].strip()
-                if not u.startswith("|"):
-                    break
-                if re.match(r"^\|[-:| ]+\|$", u):
-                    continue
-                c = [x.strip() for x in u.strip("|").split("|")]
-                if len(c) >= 2:
-                    낸.append((j + 1, c[0].replace("**", "").strip(), c[1].replace("**", "").strip()))
-            return 낸
-    return None
-
-
-def _결론새꼴(본, 표, 삼문단, 종가, 삼줄):
-    """⑯ 새 꼴(레터 v27 5단계) — 3분 레터의 핵심 숫자 표 · 판단 문단을 본편 1절의 결론 줄과 맞댄다. → [(등급, 줄, 항목, 조각)]."""
-    import 레터이야기 as N                                   # noqa: PLC0415
-    낸 = []
-    본말 = {자리: _결론독자말(s) for 자리, (_n, s) in 본.items()}
-    본수 = {자리: _수목록(v) for 자리, v in 본말.items()}
-    모든수 = [x for v in 본수.values() for x in v]
-    선 = set()
-    for n, 이름, 칸 in 표:
-        z = N.결론표자리(이름)
-        if not z:
-            continue                                         # 결론 자리가 아닌 줄(편집이 더한 줄)은 대조하지 않는다 — 숫자는 ⑦ 이 장부와 맞댄다
-        자리, 꼴 = z
-        대 = [x for x in ([자리] + (["값"] if 자리 == "가격" else [])) if x in 본]     # 종가는 [가격] 줄(없으면 [값] 줄의 범위 밖 문장)에
-        if not 대:
-            낸.append(("오류", n, "결론 다섯 줄:3분 레터 표의 「%s」 줄이 본편 1절에 없는 「%s」 줄이다" % (이름, 자리), 칸[:80]))
-            continue
-        if 이름 == N.결론표머리["기준"] or 이름 in N.결론표머리["가정"] or 자리 == "가격":
-            선.add(자리)                                       # 꼭 있어야 할 줄 — 기준 주당가치 · 좌우하는 가정 · 날짜와 종가
-        c = re.sub(r"\s+", " ", 칸).strip()
-        풀 = [y for x in 대 for y in 본수[x]]
-        if 꼴 == "글":
-            c = re.sub(r"\s*뒤$", "", c) if 자리 == "틀림" else c
-            if not any(c in 본말[x] for x in 대):
-                수c = _수목록(c)
-                낸.append(("오류" if any(v not in 풀 for v in 수c) else "경보", n, "결론 다섯 줄:「%s」 줄이 본편 1절과 3분 레터 표에서 %s(「%s」)" % (
-                    자리, "숫자가 다르다" if any(v not in 풀 for v in 수c) else "말이 다르다(숫자는 같다)", 이름), c[:80]))
-        else:
-            수c = _수목록(c)
-            if not 수c or any(v not in 풀 for v in 수c):
-                낸.append(("오류", n, "결론 다섯 줄:「%s」 줄이 본편 1절과 3분 레터 표에서 숫자가 다르다(「%s」)" % (자리, 이름), c[:80]))
-    for 자리 in ("값", "갈림") + (("가격",) if 종가 else ()):
-        if 자리 in 본 and 자리 not in 선:
-            낸.append(("오류", 삼줄, "결론 다섯 줄:3분 레터 결론 표에 「%s」 줄이 없다" % 자리, ""))
-    이름들 = [이름 for _n, 이름, _c in 표]
-    if "값" in 본 and N.결론표머리["범위"] not in 이름들:
-        낸.append(("오류", 삼줄, "결론 다섯 줄:3분 레터 결론 표에 「%s」 줄이 없다" % N.결론표머리["범위"], ""))
-    if "틀림" in 본 and "다음 점검은" in 본말["틀림"] and N.결론표머리["다음"] not in 이름들:
-        낸.append(("오류", 삼줄, "결론 다섯 줄:3분 레터 결론 표에 「%s」 줄이 없다(본편 1절 「틀림」 줄에 있다)" % N.결론표머리["다음"], ""))
-    삼문 = [(n, x.strip()) for n, p in 삼문단 for x in _가름.split(re.sub(r"\s+", " ", p)) if x.strip()]
-    다른말 = []
-    for n, s in 삼문:
-        if any(s in v for v in 본말.values()):
-            continue
-        같은수 = all(v in 모든수 for v in _수목록(s))
-        if 같은수:
-            다른말.append(s)
-        낸.append(("경보" if 같은수 else "오류", n, "결론 다섯 줄:3분 레터의 결론 문장이 본편 1절 결론 줄과 %s" % (
-            "말이 다르다(숫자는 같다)" if 같은수 else "숫자가 다르다"), s[:80]))
-    삼전 = " ".join(s for _n, s in 삼문)
-    # 1.1.21 — 3분 레터가 결론 표의 줄로 실은 「틀림」 글 칸(먼저 볼 지표 · 그 지표의 임계치 · 다음 점검)이 그대로 든 1절 문장은 표가 실은 것으로 본다
-    #   (교열이 1절의 신호 문장을 둘로 나눠 다시 써도 — 「먼저 확인할 지표는 …입니다. …면 경보입니다」)
-    표수 = {}
-    for _n, 이름, c in 표:
-        z = N.결론표자리(이름)
-        if z:
-            표수.setdefault(z[0], []).extend(_수목록(re.sub(r"\s+", " ", "%s %s" % (이름, c))))      # 줄 이름의 해(「그때 2031년 매출」)도
-    틀칸 = [re.sub(r"\s*뒤$", "", re.sub(r"\s+", " ", c).strip()) for _n, 이름, c in 표 if N.결론표자리(이름) == ("틀림", "글")]
-    for 자리, (n, _s) in 본.items():
-        for s in _가름.split(본말[자리]):
-            s = s.strip()
-            if not s or any(m in s for m in N.결론삼분밖) or s in 삼전:
-                continue
-            if 자리 == "틀림" and any(len(c) >= 6 and c in s for c in 틀칸):
-                continue
-            수s = _수목록(s)                                  # 1.1.21 — 교열이 다시 쓴 「가격 · 틀림」 문장: 숫자가 모두 그 자리의 표 칸에 있으면 표가 실은 것
-            if 자리 in ("가격", "틀림") and 수s and all(v in 표수.get(자리, []) for v in 수s):
-                continue
-            if any(_수목록(u) == _수목록(s) and difflib.SequenceMatcher(None, s, u).ratio() >= 0.6 for u in 다른말):
-                continue                                     # 말만 다른 같은 문장 — 위에서 경보로 냈다
-            낸.append(("오류", n, "결론 다섯 줄:본편 1절 「%s」 줄의 문장이 3분 레터 결론에 없다" % 자리, s[:80]))
-    return 낸
-
-
 def 결론점검(글, 장부=None):
-    """⑯ → [(등급, 줄, 항목, 조각)]. 장부를 주면 종가 판정(가격 줄을 볼지)을 장부로 한다.
-    3분 레터의 결론에 핵심 숫자 표(「| 항목 | 값 |」)가 있으면 새 꼴(레터 v27 5단계 — `_결론새꼴`), 없으면 옛 꼴(두 자리의 결론 다섯 줄이 같은 글)로 잰다."""
-    글 = 용어.풀이걷기(글)                                   # 첫 풀이는 문서에 한 번(3분 레터)만 붙는다 — 두 자리를 견줄 때 걷는다
-    줄들 = 글.split(chr(10))
+    """⑯ → [(등급, 줄, 항목, 조각)]. 3분 레터 「### 결론」 블록이 없으면 오류, 블록의 표 줄 · 문단에 권유어가 있으면 오류.
+    결론 표에 기준 주당가치 · 비관과 낙관 줄(장부에 종가 키가 있으면 종가 줄도)이 없으면 오류."""
+    줄들 = 용어.풀이걷기(글).split(chr(10))
     처 = next((i for i, x in enumerate(줄들) if x.strip() == "# 본편"), None)
     if 처 is None:
         return []
-    낸 = []
-    본처 = next((i for i in range(처, len(줄들)) if re.match(r"^## 1\. ", 줄들[i])), None)
-    본끝 = next((i for i in range((본처 or 처) + 1, len(줄들)) if 줄들[i].startswith("## ")), len(줄들)) if 본처 is not None else None
     삼처 = next((i for i, x in enumerate(줄들[:처]) if x.strip() == "### 결론"), None)
-    # 결론 블록은 다음 머리(#) 또는 고지 표지(5단계 — 회사와 쟁점이 서지 않은 판은 고지 문단이 결론 바로 뒤에 온다)에서 끝난다
-    삼끝 = next((i for i in range((삼처 or 0) + 1, 처) if 줄들[i].startswith("#") or 줄들[i].strip().startswith("<!-- 고지")), 처) if 삼처 is not None else None
-
-    def 문단(시, 끝):
-        return [(n + 1, 줄들[n].strip()) for n in range(시, 끝) if 줄들[n].strip() and not 줄들[n].strip().startswith(("|", "<!--", "#", "**그림"))]
-    if 본처 is None:
-        return [("오류", 처 + 1, "결론 다섯 줄:본편 1절이 없다", "")]
-    본 = _결론줄찾기(문단(본처, 본끝))
-    종가 = _종가있나(줄들, 처, 본처, 본끝, 장부)
-    표 = _결론표읽기(줄들, 삼처, 삼끝) if 삼처 is not None else None
-    if 표 is not None:                                        # 레터 v27 5단계 — 핵심 숫자 표 + 판단 문단(새 꼴)
-        낸 += _결론새꼴(본, 표, 문단(삼처, 삼끝), 종가, 삼처 + 1)
-        for 자리 in ("값", "갈림") + (("가격",) if 종가 else ()):
-            if 자리 not in 본:
-                낸.append(("오류", 본처 + 1, "결론 다섯 줄:본편 1절에 「%s」 줄이 없다" % 자리, ""))
-        for 자리, (n, s) in 본.items():
-            걸 = [w for w in 결론권유어 if w in 용어.권유어밖(s)]     # 1.1.9 — 회계 용어 안의 매수 · 매도는 뺀다
-            if 걸:
-                낸.append(("오류", n, "결론 다섯 줄:권유어 「%s」(「%s」 줄)" % (" · ".join(걸), 자리), s[:80]))
-        for n, s in [(n, "%s %s" % (이름, 칸)) for n, 이름, 칸 in 표] + 문단(삼처, 삼끝):
-            걸 = [w for w in 결론권유어 if w in 용어.권유어밖(s)]
-            if 걸:
-                낸.append(("오류", n, "결론 다섯 줄:권유어 「%s」(3분 레터 결론)" % " · ".join(걸), s[:80]))
-        return 낸
     if 삼처 is None:
-        낸.append(("오류", 처 + 1, "결론 다섯 줄:3분 레터 맨 앞에 「### 결론」 블록이 없다(본편 1절과 같은 결론 줄)", ""))
-        삼 = {}
-    else:
-        삼 = _결론줄찾기(문단(삼처, 삼끝))
-    for 자리 in ("값", "갈림") + (("가격",) if 종가 else ()):
-        for 판, 곳 in ((본, "본편 1절"), (삼, "3분 레터")):
-            if 삼처 is None and 곳 == "3분 레터":
-                continue
-            if 자리 not in 판:
-                낸.append(("오류", (본처 if 곳 == "본편 1절" else 삼처) + 1, "결론 다섯 줄:%s에 「%s」 줄이 없다" % (곳, 자리), ""))
-    for 자리 in set(본) | set(삼):
-        if 삼처 is None:
-            break
-        if (자리 in 본) != (자리 in 삼):
-            n, s = 본.get(자리) or 삼.get(자리)
-            낸.append(("오류", n, "결론 다섯 줄:「%s」 줄이 %s에만 있다" % (자리, "본편 1절" if 자리 in 본 else "3분 레터"), s[:80]))
-            continue
-        a, b = _결론독자말(본[자리][1]), re.sub(r"\s+", " ", 삼[자리][1]).strip()
-        if a != b:
-            수a = [m.group(0).strip() for m in _결론수.finditer(a) if re.search(r"\d", m.group(0))]
-            수b = [m.group(0).strip() for m in _결론수.finditer(b) if re.search(r"\d", m.group(0))]
-            낸.append(("오류" if 수a != 수b else "경보", 삼[자리][0], "결론 다섯 줄:「%s」 줄이 본편 1절과 3분 레터에서 %s" % (
-                자리, "숫자가 다르다" if 수a != 수b else "말이 다르다(숫자는 같다)"), b[:80]))
-    for 판 in (본, 삼):
-        for 자리, (n, s) in 판.items():
-            걸 = [w for w in 결론권유어 if w in 용어.권유어밖(s)]     # 1.1.9 — 회계 용어 안의 매수 · 매도는 뺀다
-            if 걸:
-                낸.append(("오류", n, "결론 다섯 줄:권유어 「%s」(「%s」 줄)" % (" · ".join(걸), 자리), s[:80]))
+        return [("오류", 처 + 1, "결론:3분 레터에 「### 결론」 블록이 없다", "")]
+    끝 = next((i for i in range(삼처 + 1, 처) if 줄들[i].startswith("#") or 줄들[i].strip().startswith("<!-- 고지")), 처)
+    낸 = []
+    import 레터이야기 as N                                   # noqa: PLC0415
+    이름들 = [x.strip().strip("|").split("|")[0].strip().strip("*") for x in 줄들[삼처 + 1:끝] if x.strip().startswith("|")]
+    종가 = any(re.search(r"(?:^|:)종가(?::|$)", "%s" % x.get("키")) for x in (장부 or {}).get("숫자") or [] if isinstance(x, dict)) if isinstance(장부, dict) else False
+    for 머 in (N.결론표머리["기준"], N.결론표머리["범위"]) + (("종가",) if 종가 else ()):
+        if not any(i == 머 or (머 == "종가" and i.endswith("종가")) for i in 이름들):
+            낸.append(("오류", 삼처 + 1, "결론:3분 레터 결론 표에 「%s」 줄이 없다" % 머, ""))
+    for n in range(삼처 + 1, 끝):
+        s = 줄들[n].strip()
+        걸 = [w for w in 결론권유어 if w in 용어.권유어밖(s)] if s and not s.startswith(("<!--", "**그림")) else []
+        if 걸:
+            낸.append(("오류", n + 1, "결론:권유어 「%s」(3분 레터 결론)" % " · ".join(걸), s[:80]))
     return 낸
 
 

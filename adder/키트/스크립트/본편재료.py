@@ -7,8 +7,6 @@
           (국내 `dart_앵커시계열.json` · `dart_재무_<연결|별도>_<해>_<보고서>.json`, 미국 `companyfacts.json`)
   이익률  회계연도마다의 영업이익률(`갭해석.과거해` · 회계연도만. 분기 · 반기 누계는 넣지 않는다)
   주가    분기 끝 종가와 평가기준일 종가(`주가점검` 이 읽는 시세 파일)
-  발표    평가기준일 뒤에 나올 정기보고서 · 잠정 실적과 예상 시점(지난해 같은 공시의 날짜. 이력이 없으면 법정 제출 기한)
-  한계    ADDER 가 정하지 못한 항목이 가리키는 가정 가운데 주당가치를 가장 크게 바꾸는 것(거친 바퀴의 근거 범위 양 끝 값)
 
 금액은 가정 파일의 금액 단위(메타.환산배율)로 옮긴다. 레터는 장부 키 「파일:본편재료:…」 로 읽고 게이트가 파일 해시를 맞댄다."""
 from __future__ import annotations
@@ -31,7 +29,6 @@ if 여기 not in sys.path:
 파일이름 = "본편재료.json"
 재무줄 = ("영업이익", "순이익", "영업현금", "배당", "자기자본이익률")
 주가분기수 = 12                                              # 분기 끝 종가를 세 해까지(표 열 상한 13 안)
-한계수 = 3
 
 
 def _n(x):
@@ -212,7 +209,7 @@ def 재무짓기(raw, 관할, F, 결산월, 배율):
     return 낸
 
 
-# ══════════════════════════════════════════════════════════ 주가 · 발표
+# ══════════════════════════════════════════════════════════ 주가
 
 def 주가짓기(회차, 종목, T):
     """분기 끝(그날이나 그 앞 거래일) 종가 `주가분기수` 개와 평가기준일 종가 [{"날", "이름", "값"}]. 한 파일 안의 값만 쓴다(수정주가 기준을 섞지 않는다)."""
@@ -237,103 +234,6 @@ def 주가짓기(회차, 종목, T):
         if len(낸) > len(가장):
             가장 = 낸
     return 가장[::-1]
-
-
-def _보고서이력(raw, 관할):
-    """[(기간 끝 (해, 달), 접수일)] 과 [잠정 실적 접수일]."""
-    정, 잠 = {}, []
-    if 관할 == "US":
-        g = ((_읽기(os.path.join(raw, "companyfacts.json")) or {}).get("facts") or {}).get("us-gaap") or {}
-        for t in ("NetIncomeLoss", "ProfitLoss"):
-            for x in ((g.get(t) or {}).get("units") or {}).get("USD") or []:
-                if x.get("form") in ("10-K", "10-Q") and x.get("end") and x.get("filed"):
-                    e = datetime.date.fromisoformat(x["end"])
-                    e = _달맞춤(e)
-                    f = datetime.date.fromisoformat(x["filed"])
-                    if (f - e).days < 150:                    # 다음 해 보고서의 비교 칸은 뺀다
-                        정[(e.year, e.month)] = min(f, 정.get((e.year, e.month), f))
-        return 정, 잠
-
-    def 날(s):
-        s = "%s" % s
-        return datetime.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
-    for x in (_읽기(os.path.join(raw, "dart_제출이력.json")) or {}).get("list") or []:
-        m = re.match(r"^(?:사업|반기|분기)보고서 \((\d{4})\.(\d{2})\)", ("%s" % x.get("report_nm")).strip())      # 정정본([기재정정])은 뺀다
-        if m and x.get("rcept_dt"):
-            k = (int(m.group(1)), int(m.group(2)))
-            정[k] = min(날(x["rcept_dt"]), 정.get(k, 날(x["rcept_dt"])))
-    for 회 in (_읽기(os.path.join(raw, "dart_수시공시목록.json")) or {}).get("회사") or []:
-        if 회.get("주체") not in (None, "본사"):
-            continue
-        잠 += [날(x["rcept_dt"]) for x in 회.get("목록") or [] if x.get("rcept_dt") and re.search(r"\(잠정\)\s*실적|매출액또는손익구조", "%s" % x.get("report_nm"))
-              and not ("%s" % x.get("report_nm")).startswith("[")]
-    return 정, sorted(잠)
-
-
-def 발표짓기(raw, 관할, F, T, 결산월, 끝해=None):
-    """평가기준일 뒤 정기 발표 [{"종류", "이름", "해", "끝", "날", "시점", "근거"}]. 다음 두 분기의 잠정 실적 · 정기보고서와, 끝해(첫 온전한 예측 연도)의 연차 보고서."""
-    정, 잠 = _보고서이력(raw, 관할)
-    F = _달맞춤(F)
-    낸 = []
-
-    def 넣기(종, 이름, 끝, 날, 근거):
-        해 = 끝.year if 끝.month <= 결산월 else 끝.year + 1
-        if 날 is None or 날 > T:
-            낸.append({"종류": 종, "이름": 이름, "해": 해, "끝": 끝.isoformat(), "날": 날.isoformat() if 날 else None,
-                      "시점": "%d년 %d월" % (날.year, 날.month) if 날 else "확인 불가", "근거": 근거})
-    끝들 = [_달더(F, 3 * k) for k in (1, 2)]
-    연끝 = _달말(끝해, 결산월) if 끝해 else None
-    if 연끝 and 연끝 > 끝들[-1]:
-        끝들.append(연끝)
-    for p in 끝들:
-        달 = (p.month - 결산월) % 12
-        머 = "%d년" % (p.year if 달 == 0 or p.month <= 결산월 else p.year + 1)
-        종 = {0: "사업보고서", 6: "반기보고서"}.get(달, "분기보고서") if 관할 != "US" else ("연차보고서(10-K)" if 달 == 0 else "분기보고서(10-Q)")
-        이름 = "%s %s" % (머, 종) if 달 == 0 or 달 == 6 and 관할 != "US" else "%s %d%s" % (머, 달 // 3, 종)
-        앞 = next((k for k in range(1, 4) if (p.year - k, p.month) in 정), None)
-        접 = 정.get((p.year - 앞, p.month)) if 앞 else None
-        if 접:
-            앞끝 = _달말(p.year - 앞, p.month)
-            첫 = next((x for x in 잠 if 앞끝 < x < 접), None)
-            if 첫:
-                넣기("잠정", "%s %s 잠정 실적" % (머, "연간" if 달 == 0 else "%d분기" % (달 // 3)), p, _해더(첫, 앞), "%d년에는 %d월 %d일에 나왔습니다" % (첫.year, 첫.month, 첫.day))
-            넣기("정기", 이름, p, _해더(접, 앞), "%d년에는 %d월 %d일에 나왔습니다" % (접.year, 접.month, 접.day))
-        elif 관할 == "KR":
-            넣기("정기", 이름, p, p + datetime.timedelta(days=90 if 달 == 0 else 45), "법정 제출 기한입니다")
-        else:
-            넣기("정기", 이름, p, None, "지난 제출 이력을 찾지 못했습니다")
-    return 낸
-
-
-def _해더(d, n):
-    return datetime.date(d.year + n, d.month, min(d.day, calendar.monthrange(d.year + n, d.month)[1]))
-
-
-# ══════════════════════════════════════════════════════════ 한계
-
-def 한계짓기(가정, 가정경로, 기준주당, 수=한계수):
-    """정하지 못한 항목(`넘긴몫.정하지못함목록`)이 가리키는 가정을 거친 바퀴 한 표의 근거 범위 양 끝 주당가치로 줄 세워 위 `수` 개.
-    거친 바퀴가 지금 가정의 기준 주당가치와 다른 값에서 돌았으면 쓰지 않는다."""
-    d = _읽기(os.path.join(os.path.dirname(os.path.abspath(가정경로)), "_raw", "거친바퀴.json")) or {}
-    v0 = _n(d.get("기준주당"))
-    if v0 is None or abs(v0 / 기준주당 - 1) > 1e-6:
-        return []
-    import 넘긴몫 as _넘                                      # noqa: PLC0415
-    import 레터1부 as _P                                      # noqa: PLC0415
-    번들 = set()
-    for x in _넘.정하지못함목록(가정, 가정경로):
-        글 = "%s" % x.get("글")
-        번들 |= set(re.findall(r"A-(\d+)", 글)) | set(re.findall(r"근거\.(\d+)", 글))
-        번들 |= {"%d" % _P._원가비율[int(k)] for k in re.findall(r"원가줄(\d)", 글) if int(k) in _P._원가비율}
-    낸 = []
-    for r in d.get("표") or []:
-        a, b, 범 = _n(r.get("하주당")), _n(r.get("상주당")), r.get("범위") or []
-        대 = ["%s" % x for x in r.get("대상") or []]
-        if len(대) == 1 and 대[0] in 번들 and not r.get("축아님") and None not in (a, b) and len(범) == 2 and _n(r.get("지금")) is not None:
-            낸.append({"번호": 대[0], "지금": _n(r["지금"]), "아래": _n(범[0]), "위": _n(범[1]), "아래주당": a, "위주당": b,
-                      "폭": max(abs(a / v0 - 1), abs(b / v0 - 1))})
-    낸.sort(key=lambda x: -x["폭"])
-    return [x for x in 낸 if x["폭"] > 0][:수]
 
 
 # ══════════════════════════════════════════════════════════ 한데
@@ -368,13 +268,9 @@ def 짓기(가정, 가정경로):
         해 = {y: x for y, x in p["해"].items() if x[0] and x[0] > 0 and x[1] is not None}
         ys = sorted(해)[-10:]
         return {"해": ys, "값": [해[y][1] / 해[y][0] for y in ys], "출처": p["출처"]} if len(ys) >= 3 else None
-    예 = [c for c in (R["기간"]["묶음"].get("예측") or []) if (_n((R["기간"]["속성"].get(c) or {}).get("개월")) or 12) == 12]
-    끝해 = (R["기간"]["속성"].get(예[0]) or {}).get("회계연도") if 예 else None
     칸("재무", lambda: 재무짓기(raw, 관, F, 결, float(메.get("환산배율") or 1)), "받아 둔 공시 재무제표가 없습니다")
     칸("이익률", 이익률, "회계연도 실적이 세 해에 못 미칩니다")
     칸("주가", lambda: 주가짓기(회차, 메.get("종목코드"), T), "받아 둔 시세가 없습니다")
-    칸("발표", lambda: 발표짓기(raw, 관, F, T, 결, 끝해), "제출 이력이 없습니다")
-    칸("한계", lambda: 한계짓기(가정, 가정경로, R["요약"]["주당가치"]), "값 영향을 잰 항목이 없습니다")
     return 낸
 
 
@@ -389,7 +285,7 @@ def main(argv=None):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    print("본편재료: %s. 낸 곳 %s" % (" · ".join("%s %s" % (k, "있음" if d.get(k) else "없음") for k in ("재무", "이익률", "주가", "발표", "한계")), p))
+    print("본편재료: %s. 낸 곳 %s" % (" · ".join("%s %s" % (k, "있음" if d.get(k) else "없음") for k in ("재무", "이익률", "주가")), p))
     for k, v in d["없음"].items():
         print("  %s 없음: %s" % (k, v))
     return 0

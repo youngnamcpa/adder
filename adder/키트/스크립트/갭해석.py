@@ -448,7 +448,7 @@ def 동종배수(자리, 가정):
                 if not 현:
                     현 = _n(r.get("현금·단기투자")) or 0.0
         ev = (시총 + D - 현) if 시총 is not None else None
-        낸.append({"이름": 이름.strip(), "티커": z.get("티커") or z.get("종목코드"), "핵심": z.get("핵심"), "시가총액": 시총, "EV": ev,
+        낸.append({"이름": 이름.strip(), "티커": z.get("티커") or z.get("종목코드"), "핵심": z.get("핵심") or z.get("구분") == "해외보강", "시가총액": 시총, "EV": ev,
                   "EBIT": ebit, "순이익": ni, "실적해": 해,
                   "EV/EBIT": (ev / ebit) if (ev is not None and ebit and ebit > 0) else None,
                   "PER": (시총 / ni) if (시총 and ni and ni > 0) else None})
@@ -713,24 +713,6 @@ def 시나리오폭(가정, R들, 위치값, 설=None):
                               "뜻": "영구기간 영업이익률을 최근 실적 열의 영업이익률로 둔 판(최근 실적을 그대로 잇는 시장의 셈)"}
         except Exception as e:                               # noqa: BLE001
             out["현재마진판"] = {"열": 최근[0], "영구이익률": 최근[1], "주당": None, "까닭": "%s" % e}
-    범 = (위치값 or {}).get("범위")
-    if 범 in ("아래", "위"):
-        쪽 = "낙관" if 범 == "위" else "비관"
-        mx = next((x for x in out["축"] if x["이름"] == "영업이익률"), {})
-        끝 = mx.get("상") if 범 == "위" else mx.get("하")
-        지금 = _n(_요(R들[쪽]).get("영구기간영업이익률"))
-        후 = [v for v in (끝, (out.get("현재마진판") or {}).get("영구이익률")) if v is not None]
-        v = (max(후) if 범 == "위" else min(후)) if 후 else None
-        if v is not None and 지금 is not None and ((범 == "위" and v > 지금) or (범 == "아래" and v < 지금)):
-            try:
-                주 = _영구이익률판(가정, v, 쪽)
-            except Exception:                                # noqa: BLE001
-                주 = None
-            out["시장판"] = {"바탕": 쪽, "영구이익률": v, "바탕영구이익률": 지금, "주당": 주,
-                          "닿음": (주 is not None and 위치값.get("종가") is not None and ((범 == "위" and 주 >= 위치값["종가"]) or (범 == "아래" and 주 <= 위치값["종가"]))),
-                          "뜻": "종가 쪽 시나리오(%s)의 영구기간 영업이익률을 과거 실적 분위 끝 · 현재 마진 가운데 그 쪽 끝으로 옮긴 판" % 쪽}
-        else:
-            out["시장판"] = {"바탕": 쪽, "주당": None, "까닭": "과거 실적 분위 끝 · 현재 마진이 그 시나리오의 영구기간 영업이익률보다 종가 쪽에 있지 않다"}
     out["이름표"] = 이름표대조(가정, R들, 설)
     for x in out["이름표"]:
         if x["판정"] == "어긋남":

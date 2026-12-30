@@ -829,7 +829,6 @@ _ix꼴 = re.compile(r"<!--ix:([^>]+?)-->\n?(.*?)\n?<!--/ix:\1-->", re.S)
           ".ix #시나리오머리,.ix #시나리오글,.ix #역판정{display:none}"
           ".ix.ix-about summary{cursor:pointer;font-weight:600}"
           "@media print{.ix,.ix-hidden{display:none!important}}")
-_합본같음꼴 = re.compile(r"<!--\s*합본:3분과같음\s*-->.*?<!--\s*/합본:3분과같음\s*-->\n?", re.S)
 
 
 def 손잡이절(대상):
@@ -922,15 +921,10 @@ def _절끝자리(html, 키):
     return m.end() + n.start() if n else None
 
 
-def 바탕글(본편html):
-    """합본의 바탕 — 1절의 결론 머리(띠 · 결론 다섯 줄 — 3분 레터와 같은 글)를 걷어 낸 한 장(레터본문.결론절 의 표지 사이)."""
-    return _합본같음꼴.sub("", 본편html, count=1)
-
-
 def 합치기(본편html, 데, 틀=None):
     """게이트를 지난 한 장(3분 레터 + 본편 + 부록)에 움직이는 모듈을 끼운 HTML → (글, 놓인 자리 {모듈: 절 키}). 표지 `합본표지` 를 단다."""
     css, 조각, 스 = _틀나누기(짓기(데, 틀))
-    글 = 바탕글(본편html)
+    글 = 본편html
     놓인, 끼울 = {}, {}
     손절 = []
     for x in (((데.get("서사") or {}).get("손잡이")) or {}).values():
@@ -1006,7 +1000,7 @@ def 합본검사(html글, 데, 본편html):
         걸.append("데이터 객체가 없다")
     elif json.dumps(d, sort_keys=True, ensure_ascii=False) != json.dumps(데, sort_keys=True, ensure_ascii=False):
         걸.append("데이터 객체가 장부 · 재료에서 지은 것과 다르다")
-    if 합본뺀글(html글) != 바탕글(본편html):
+    if 합본뺀글(html글) != 본편html:
         걸.append("끼운 모듈을 걷어 낸 글이 본편(게이트를 지난 한 장)과 다르다")
     모 = []
     for m in re.finditer(r'<div class="ix ix-mod[^"]*"[^>]*>', html글):
