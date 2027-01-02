@@ -508,7 +508,7 @@ def 목표이익률맞춤(g: dict, tgt_cfg: dict, ck_t, 순서: str = "묶음") 
                 옮기기(sc_t, col_c, (cur_v - tgt_v) * min(1.0, n_c / len(ax_fc)), 순서_s, 묶인열)
         return 처음, _영구이익률(g, sc_t)
 
-    for sc_t in ("기준", "비관", "낙관"):
+    for sc_t in [x for x in ("기준", "비관", "낙관") if x in tgt_cfg]:
         tgt_v = float(tgt_cfg[sc_t])
         묶인열 = set()
         순서_s = 순서

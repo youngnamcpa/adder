@@ -610,11 +610,8 @@ def _영구열ID():
 
 
 def 시나리오보간(가정, 번들, t, 바탕=None, 열=None):
-    """번들(가정 · 시점가정 번호)의 기준 시나리오 값을 t 만큼 옮긴 사본 — t = −1 이면 비관 값, +1 이면 낙관 값(그 시나리오의 칸 그대로), 0 이면 기준,
-    그 사이 · 바깥은 열마다 선형(연도 칸은 정수로 반올림). 바탕(이미 다른 손잡이를 옮긴 가정)을 주면 그 위에 쓴다. 세 시나리오 값은 원래 가정에서 읽는다.
-    세 값 가운데 하나라도 비면 그 칸은 그대로 둔다. 장부 키 「가:홀로」 · 결합 민감도 · 민감도 격자가 같은 함수로 옮긴다(엔진 산식은 그대로 — 기준 칸만 바꾼다).
-    v27 — 열 거르개: 열 = None · 「전부」 면 모든 칸, 「예측」 이면 열별 가정의 영구기간 열 밖의 칸만, 「영구」 면 영구기간 열만 옮긴다.
-    한 값 가정(시점가정)은 「전부」 에서만 옮기고, 영구기간에만 닿는 칸(`영구시점번호`)은 「영구」 에서도 옮긴다(「예측」 에서는 기준 그대로)."""
+    """번들의 기준 값을 t 만큼 옮긴 사본. t = −1 비관 칸, +1 낙관 칸, 0 기준, 그 밖은 열마다 선형(연도 칸은 정수). 바탕을 주면 그 위에 쓰고 세 값은 원래 가정에서 읽는다.
+    한 값이라도 비면 그 칸은 그대로. 열 = 예측 이면 영구 열 밖, 영구 면 영구 열만(시점가정은 전부, `영구시점번호` 는 영구에서도)."""
     a = copy.deepcopy(바탕 if 바탕 is not None else 가정)
     끝 = {1.0: "낙관", -1.0: "비관"}.get(float(t))
     열 = None if 열 in (None, "", "전부") else 열
@@ -628,7 +625,8 @@ def 시나리오보간(가정, 번들, t, 바탕=None, 열=None):
     def 새(b, lo, hi):
         v = b + t * ((hi - b) if t >= 0 else (b - lo))
         return int(round(v)) if _연도꼴(b, lo, hi) else v
-    for 번 in ("%s" % x for x in 번들):
+    맞 = _맞춤줄(가정, 번들, t)
+    for 번 in ("%s" % x for x in 번들 if "%s" % x not in 맞):
         원벌 = (가정.get("가정") or {}).get(번)
         if isinstance(원벌, dict) and "공통" not in 원벌 and isinstance(원벌.get("기준"), dict):
             벌 = (a.get("가정") or {}).get(번)
@@ -661,7 +659,26 @@ def 시나리오보간(가정, 번들, t, 바탕=None, 열=None):
             b, lo, hi = 원시.get("기준"), 원시.get("비관"), 원시.get("낙관")
             if all(_n(v) is not None for v in (b, lo, hi)):
                 a["시점가정"][번]["기준"] = 새(_n(b), _n(lo), _n(hi))
+    if 맞:
+        목 = 가정["관측"]["목표영업이익률"]["목표"]
+        b, c = float(목["기준"]), copy.deepcopy(a)
+        try:
+            importlib.import_module("사전컴파일").목표이익률맞춤(c, {"기준": b + abs(float(t)) * (float(목["낙관" if t > 0 else "비관"]) - b)}, 맞, "목표우선")
+        except ValueError as e:
+            raise ValueError("맞춤 줄 %s 을 t=%s 로 못 맞춤: %s" % (", ".join(맞), t, e)) from e
+        for r in 맞:
+            for k, v in c["가정"][r]["기준"].items():
+                if 든다(k) and _n(v) is not None:
+                    a["가정"][r]["기준"][k] = v
     return a
+
+
+def _맞춤줄(가정, 번들, t):
+    """번들에 든 목표 맞춤 줄. 값 대신 목표 이익률을 옮겨 다시 맞춘다(세 목표가 없으면 빈 목록)."""
+    목 = ((가정.get("관측") or {}).get("목표영업이익률") or {}).get("목표") or {}
+    if not float(t) or any(_n(목.get(k)) is None for k in ("기준", "비관", "낙관")):
+        return []
+    return sorted(set(importlib.import_module("시나리오전파").맞춤줄(가정)) & {"%s" % x for x in 번들})
 
 
 def _번차례(번들):
