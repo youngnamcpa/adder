@@ -3093,7 +3093,7 @@ def compile_from_blueprint(bp: dict, 조사폴더: str | None = None) -> dict:
         mkt_data, mkt_name = _시장자료(조사폴더, curr, val_date)
         mcap_usd = None
         if curr == "USD":
-            mcap_usd = src["99"][p_last] * max(1.0, src["95"][p_last] - src["96"][p_last]) * scale
+            mcap_usd = src["99"][p_last] * max(1.0, src["95"][p_last] - src["96"][p_last])
         elif _있음(w_in.get("원달러환율")) and curr == "KRW":
             mcap_usd = src["99"][p_last] * max(1.0, src["95"][p_last] - src["96"][p_last]) / _base_f(w_in["원달러환율"])
         icr_res = 합성스프레드(src["66"][p_last], src["75"][p_last], mcap_usd, mkt_data) if mkt_data else None
