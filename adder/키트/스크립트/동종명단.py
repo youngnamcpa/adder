@@ -9,8 +9,8 @@
     5. 해외 자료를 못 받으면 멈춘다(종료 3). 사람 답 파일(「고름: 국내만」)이 있을 때만 `--해외없이 "까닭"`, 레터에 표지
     저장: 공용 캐시 `동종명단/<국가>_<종목>_<평가기준일>_<재무기준일>.json`(명단과 까닭만, 「쌓기: 끔」 이면 안 씀). 숫자는 `갭해석설정.json` 「베타보강」
 
-    python 스크립트/동종명단.py 찾기   --폴더 <평가 폴더>                     # 같은 날 명단이 있으면 _raw/peers/동종명단.json 에 놓는다
-    python 스크립트/동종명단.py 후보   --폴더 <평가 폴더> --후보표 후보표_해외보강.json   # 해외 후보를 자르고 판정 틀(_raw/peers/해외후보_판정.json)을 짓는다
+    python 스크립트/동종명단.py 찾기   --폴더 <평가 폴더>
+    python 스크립트/동종명단.py 후보   --폴더 <평가 폴더> --후보표 후보표_해외보강.json
     python 스크립트/동종명단.py 확정   --폴더 <평가 폴더> --표 βU_국내.json --표 βU_해외.json [--못잼 코드=까닭] [--해외없이 "까닭"]
     python 스크립트/동종명단.py 고치기 --폴더 <평가 폴더> --까닭 "…" --출처 "사람답 파일 · 접수번호와 표" --넣기 키,키
 
@@ -39,7 +39,7 @@ import 핵심표본읽기 as 읽개  # noqa: E402
 꼴 = "동종명단/1"
 이름 = "동종명단.json"
 판정이름 = "해외후보_판정.json"
-답꼬리 = "_해외동종.md"                                        # 사람 답 파일 `_raw/사람답/<날짜>_해외동종.md`
+답꼬리 = "_해외동종.md"  # 사람 답 파일 `_raw/사람답/<날짜>_해외동종.md`
 
 
 def _읽(p):
@@ -66,7 +66,7 @@ def 규칙값():
 
 
 def 열쇠짓기(h):
-    """C1 핵심표본 머리에서 {국가, 종목, 평가기준일, 재무기준일} 을 뽑는다. 하나라도 없으면 ValueError(다른 날의 명단과 섞이지 않게)."""
+    """C1 핵심표본 머리의 {국가, 종목, 평가기준일, 재무기준일}. 하나라도 없으면 ValueError."""
     종 = ("%s" % (h.get("종목코드") or h.get("티커") or h.get("대상") or "")).strip().upper()
     T, F = 본._날8(h.get("평가기준일")), 본._날8(h.get("재무기준일"))
     if not 종 or not T or not F:
@@ -90,9 +90,8 @@ def 저장본(열):
 
 
 def 해외답(폴더):
-    """「해외 자료 없이 갈까요」 에 사람이 한 답 가운데 마지막 것. 돌려줌: ({고름: 국내만 | 고침, 파일, 시각}, None) 또는 (None, 까닭). 파일이 없으면 까닭도 None.
-    파일 꼴은 다른 사람 답과 같다(「받은 시각:」 줄 · 「## 원문」 절). 거기에 「고름: 국내만」 이나 「고름: 고침」 한 줄을 더 적는다."""
-    import 닫힘판정                                           # noqa: PLC0415
+    """「해외 자료 없이 갈까요」 에 한 마지막 답. 돌려줌: ({고름, 파일, 시각}, None) 또는 (None, 까닭). 파일이 없으면 까닭도 None."""
+    import 닫힘판정  # noqa: PLC0415
     있 = sorted(glob.glob(os.path.join(glob.escape(os.path.join(폴더, 닫힘판정.사람답폴더)), "*" + 답꼬리)), key=lambda p: (os.path.getmtime(p), p))
     if not 있:
         return None, None
@@ -108,10 +107,8 @@ def 해외답(폴더):
 
 
 def 답쓰임(폴더, 답):
-    """그 답으로 C2 를 이미 재개했나. 돌려줌: "새것" · "도는중"(재개한 C2 가 아직 안 끝났다) · "썼음"(다시 쓰지 않는다).
-    상태 파일의 시각만 보면 재개한 C2 가 파일을 다시 쓰지 않았을 때 답이 늘 새것으로 남는다. 그래서 발동 장부에서 C2 가 끝나거나 멈춘 때와도 견준다.
-    장부가 없으면 재개했는지 알 수 없다. 관문이 그 답을 찍을 때마다 `_raw/다시돌기.jsonl` 에 세고 `발동장부.다시돌기상한` 만큼 찍은 뒤에는 쓴 답으로 본다."""
-    import 발동장부                                           # noqa: PLC0415
+    """그 답으로 C2 를 이미 재개했나: "새것" · "도는중" · "썼음". 상태 파일 시각과 발동 장부를 보고, 장부가 없으면 `다시돌기상한` 번 찍은 뒤 썼음."""
+    import 발동장부  # noqa: PLC0415
     raw = os.path.join(폴더, "_raw")
     if 답["시각"] <= os.path.getmtime(os.path.join(raw, "peers", "C2_상태.json")):
         return "썼음"
@@ -128,8 +125,7 @@ def 답쓰임(폴더, 답):
 
 
 def 물음글(폴더):
-    """C2 가 해외 자료가 없어 `멈춤` 으로 끝났으면 본선이 할 일(줄 목록), 아니면 []. 답이 없으면 사람에게 물을 한 줄, 답이 있으면 그 답으로 재개하는 법이다.
-    답 하나로 재개는 한 번이다(`답쓰임`). 재개하고도 또 멈췄으면 사람에게 새로 묻는다. 조사관문이 찍는다."""
+    """C2 가 해외 자료 없이 `멈춤` 이면 본선이 할 일(줄 목록), 아니면 []. 답 하나로 재개는 한 번(`답쓰임`)."""
     p = os.path.join(폴더, "_raw", "peers", "C2_상태.json")
     상 = _읽(p)
     if not isinstance(상, dict) or not ("%s" % (상.get("status") or "")).strip().startswith("멈춤"):
@@ -155,7 +151,7 @@ def _거리(배):
 
 
 def 띠밖(배, 규):
-    """매출 띠(대상의 1/n ~ n배 · 양 끝 포함) 밖이면 까닭 글, 안이면 None. 국내와 해외가 함께 쓴다."""
+    """매출 띠(대상의 1/n ~ n배 · 양 끝 포함) 밖이면 까닭 글, 안이면 None."""
     if not isinstance(배, (int, float)):
         return "매출을 확인하지 못함"
     끝 = 규["동종매출배"]
@@ -165,29 +161,39 @@ def 띠밖(배, 규):
     return "매출이 대상의 %s(5분의 1 ~ 5배 밖)" % 배글 if 끝 == 5 else "매출이 대상의 %s(1/%g ~ %g배 밖)" % (배글, 끝, 끝)
 
 
-def 재고비(폴더, 고유, 해):
-    """fs 캐시 사업보고서(연결, 없으면 별도)의 재고자산 ÷ 매출. 줄이 없거나 못 읽으면 None."""
+def 재고비(폴더, 고유, 해, 티=None, 날=None):
+    """재고 ÷ 매출(국내 fs · 해외 cf 캐시 합계 줄). 못 읽으면 None."""
+    if 티:
+        us, cf = __import__("peer_βU_us"), _읽(os.path.join(폴더, "_raw", "peers", "cf_%s.json" % 티))
+        u = us.보고통화(cf, 날) if cf else None
+        매, 재 = (us.연간(cf, us.매출태그, u, 날), us.최근시점(cf, 앵.재고이름, u, 날)) if cf else (None, None)
+        return 재["val"] / 매[-1][1] if 매 and 재 and 매[-1][1] > 0 else None
     for 구 in ("CFS", "OFS"):
         L = (_읽(os.path.join(폴더, "_raw", "peers", "fs", "%s_%s_11011_%s.json" % (고유, 해, 구))) or {}).get("list")
         매 = 앵.매출한해(L)[0] if L else None
         if 매:
-            재 = [앵._수(x)[0] or 0 for x in L if x.get("sj_div") == "BS" and (x.get("account_id") == "ifrs-full_Inventories" or 앵.이름맞춤(x.get("account_nm")) == "재고자산")]
+            재 = [앵._수(x)[0] or 0 for x in L if x.get("sj_div") == "BS" and (x.get("account_id") in 앵.재고이름 or 앵.이름맞춤(x.get("account_nm")) in 앵._맞춘묶음(앵.재고이름))]
             return 재[0] / 매 if 재 else None
     return None
+
+
+def 재고거르개(h, 폴더, 규):
+    """(거르개, 못 읽은 곳, 대상 값). 로그 거리가 ln(재고비배) 넘으면 까닭 글."""
+    대, 못 = 재고비(폴더, (_읽(os.path.join(폴더, "_raw", "dart_기업개황.json")) or {}).get("corp_code"), h.get("싼층연도")) if 폴더 else None, []
+    날 = re.sub(r"(\d{4})(\d\d)", r"\1-\2-", 본._날8(h.get("재무기준일")) or "")
+    def 밖(x):  # noqa: E306
+        p = 재고비(폴더, x.get("고유"), h.get("싼층연도"), x.get("티커"), 날) if 대 is not None else None
+        못.extend([x] if p is None and 대 is not None else [])
+        거 = abs(math.log(max(p, 규["재고비바닥"]) / max(대, 규["재고비바닥"]))) if p is not None else 0
+        return None if 거 <= math.log(규["재고비배"]) + 1e-12 else "재고 ÷ 매출 %.3f · 대상 %.3f(재고 구조가 %.1f배 다름)" % (p, 대, math.exp(거))
+    return 밖, 못, 대
 
 
 def 국내차례(h, 규=None, 폴더=None):
     """C1 접점 「유」 를 매출 거리 차례로(없으면 핵심 전원 · 표지). 국내 대상은 국내 상장 · 매출 띠 · 재고 구조로 거른다. 돌려줌: (차례, 표지, 뺀 것)."""
     규 = 규 or 규칙값()
     국 = 열쇠짓기(h)["국가"]
-    해, 바 = h.get("싼층연도"), 규["재고비바닥"]
-    대재 = 재고비(폴더, (_읽(os.path.join(폴더, "_raw", "dart_기업개황.json")) or {}).get("corp_code"), 해) if 폴더 else None
-    못 = []
-    def 재밖(x):  # noqa: E306
-        p = 재고비(폴더, x["고유"], 해) if 대재 is not None and x["고유"] else None
-        못.extend([1] if p is None and 대재 is not None else [])
-        배 = max(p, 바) / max(대재, 바) if p is not None else 1
-        return None if 1 / 규["재고비배"] <= 배 <= 규["재고비배"] else "재고 ÷ 매출 %.3f · 대상 %.3f(재고 구조가 %.1f배 다름)" % (p, 대재, max(배, 1 / 배))
+    재밖, 못, 대재 = 재고거르개(h, 폴더, 규)
     대상매출 = h.get("대상_매출액_억")
     모, 본것 = [], set()
     for 묶 in ("핵심", "예비", "몫밖_유"):
@@ -227,7 +233,7 @@ def 대상매출달러(h, peers, 기준일):
 
 
 def 해외틀(h, peers, 후보행들, 옛=None, 규=None):
-    """미국 사슬 후보표의 행들로 해외 후보 판정 틀을 짓는다. 매출 배수는 후보표의 것을 쓰지 않고 다시 센다."""
+    """미국 사슬 후보표의 행들로 해외 후보 판정 틀을 짓는다(매출 배수는 다시 센다)."""
     규 = 규 or 규칙값()
     열 = 열쇠짓기(h)
     달, 환 = 대상매출달러(h, peers, 열["평가기준일"])
@@ -260,7 +266,7 @@ def 해외자름(x, 규):
     밖 = 띠밖(x.get("매출배"), 규)
     if 밖:
         return 밖
-    if isinstance(x.get("상장경과년"), (int, float)) and x["상장경과년"] + 0.1 < 규["최소주"] / 52:       # 0.1 은 후보표가 소수 첫째 자리로 적은 반올림 몫
+    if isinstance(x.get("상장경과년"), (int, float)) and x["상장경과년"] + 0.1 < 규["최소주"] / 52:  # 0.1 은 반올림 몫
         return "상장한 지 %.1f년(%d주 미만)" % (x["상장경과년"], 규["최소주"])
     return None
 
@@ -286,7 +292,7 @@ def _걸림(z, 규):
 
 
 def 채우기(차례, 행표, 최대, 규, 판정=None, 못잼=None):
-    """차례대로 「최대」 곳까지 채운다. 돌려줌: (든 것, 뺀 것, 더 잴 곳, 판정할 곳). 앞 차례를 못 쟀거나 판정하지 않았으면 그 자리를 비워 두고 알린다."""
+    """차례대로 「최대」 곳까지. 돌려줌: (든 것, 뺀 것, 더 잴 곳, 판정할 곳)."""
     든, 뺀, 잴, 물 = [], [], [], []
     for x in 차례:
         if len(든) + len(잴) + len(물) >= 최대:
@@ -336,8 +342,9 @@ def 짓기(h, 판정파일, 표들, 못잼=None, 해외없이=None, 폴더=None)
         if not isinstance(판정파일, dict) or 판정파일.get("형식") != "해외후보판정/1" or 판정파일.get("열쇠") != 열:
             return None, 덜, "해외 후보 판정 파일(peers/%s)이 없거나 다른 날의 것이다" % 판정이름
         후 = 판정파일.get("회사") or []
-        밖 = [x for x in 후 if 해외자름(x, 규)]                     # 손으로 넣은 줄도 같은 띠로 본다
-        후 = sorted((x for x in 후 if not 해외자름(x, 규)), key=lambda x: (x["로그거리"], x["티커"]))
+        재밖, 못, _ = 재고거르개(h, 폴더, 규)
+        밖 = [dict(x, 까닭=왜) for x in 후 for 왜 in [해외자름(x, 규) or 재밖(x)] if 왜]
+        후 = sorted((x for x in 후 if x["티커"] not in {y["티커"] for y in 밖}), key=lambda x: (x["로그거리"], x["티커"]))
         든2, 뺀2, 잴2, 물 = 채우기(후, 행표, 규["해외최대곳"], 규, lambda x: 접점(x, 규), 못잼)
         if 물:
             덜.append("사업 판정을 적는다(해외): %s" % ", ".join("%s(%s)" % (x["회사명"], x["열쇠"]) for x in 물))
@@ -346,13 +353,14 @@ def 짓기(h, 판정파일, 표들, 못잼=None, 해외없이=None, 폴더=None)
         받지못한 = [x for x in 뺀2 if x["까닭"].startswith("재료를 받지 못함")]
         if not 덜 and not 든2 and (받지못한 or not (후 or 판정파일.get("뺌"))):
             return None, 덜, "해외 후보의 자료를 한 곳도 받지 못했다(%s)" % (받지못한[0]["까닭"] if 받지못한 else "해외 후보가 0곳이다")
-        낸.update({"해외": 든2, "환율": 판정파일.get("환율"), "대상매출_USD": 판정파일.get("대상매출_USD")})
+        낸.update({"해외": 든2, "환율": 판정파일.get("환율"), "대상매출_USD": 판정파일.get("대상매출_USD")},
+                 국내표지=" · ".join(filter(None, (낸["국내표지"], 못 and "해외 재고 못 읽은 곳 %d" % len(못)))) or None)
         if not 든2:
             낸["해외상태"] = "조건에 맞는 곳 없음"
         낸["뺌"] += [dict(x, 자리="해외") for x in 뺀2] + [{"열쇠": x["티커"], "회사명": x.get("회사명"), "로그거리": x.get("로그거리"), "까닭": x.get("까닭") or 해외자름(x, 규), "자리": "해외"}
                                                    for x in (판정파일.get("뺌") or []) + 밖]
     옛든 = 낸["국내"] + 낸["해외"]
-    if not 덜 and len(옛든) < 규["최소곳"]:  # 합이 「최소곳」 밑이면 든 곳은 두고, 아직 없는 C1 핵심 「유」 를 「최소곳넓힘배」 로 넓힌 띠 안에서 가까운 차례로 모자란 만큼 보충
+    if not 덜 and len(옛든) < 규["최소곳"]:  # 모자란 만큼 넓힌 띠의 C1 핵심 「유」 로 보충
         있 = {x["열쇠"] for x in 옛든}
         핵 = [x for x in 국내차례(dict(h, 예비=[], 몫밖_유=[]), dict(규, 동종매출배=규["넓힘배"] * 규["동종매출배"]), 폴더)[0] if x["유"] and x["열쇠"] not in 있]
         든3, 뺀3, 잴3, _ = 채우기(핵, 행표, 규["최소곳"] - len(옛든), 규, None, 못잼)
@@ -367,7 +375,7 @@ def 짓기(h, 판정파일, 표들, 못잼=None, 해외없이=None, 폴더=None)
 
 
 def 저장본대로(옛, 표들, 해외없이=None):
-    """같은 날 정한 명단이 있을 때의 `확정`. 돌려줌: (명단, 멈춤 까닭 또는 None). 해외 회사를 한 곳도 못 쟀으면 멈춘다. 해외 없이 가면 국내 몫은 그대로 두고 해외 몫만 비운다."""
+    """같은 날 정한 명단이 있을 때의 `확정`. 돌려줌: (명단, 멈춤 까닭 또는 None)."""
     if 옛["열쇠"]["국가"] == "US":
         return 옛, None
     if 해외없이:
@@ -379,8 +387,8 @@ def 저장본대로(옛, 표들, 해외없이=None):
 
 
 def 쌓아도되나(폴더, 국가):
-    """공개 자료로만 하는 평가일 때만 공용 캐시에 남긴다(`쌓기.성격정하기` 와 같은 판정). 모르거나 이용자가 쌓기를 껐으면 남기지 않는다."""
-    import 쌓기                                               # noqa: PLC0415
+    """공개 자료로만 하는 평가일 때만 공용 캐시에 남긴다(`쌓기.성격정하기`)."""
+    import 쌓기  # noqa: PLC0415
     if 쌓기.꺼졌나(폴더):
         return False, 끔글
     값, 까닭 = 쌓기.성격정하기(os.path.join(폴더, "_raw"), 국가)
@@ -405,7 +413,7 @@ def 놓기(폴더, 명, 저장=True):
 
 
 def 명단열쇠(명):
-    """βU 표의 핵심 행과 견줄 회사 키 집합(동종명단의 국내 몫). 동종명단이 아니면 None 이고 부르는 쪽이 C1 핵심[] 을 쓴다(`판단모형` · `βU요약`)."""
+    """βU 표의 핵심 행과 견줄 회사 키 집합. 동종명단이 아니면 None."""
     return {x["열쇠"] for x in 명.get("국내") or []} if isinstance(명, dict) and 명.get("형식") == 꼴 else None
 
 
@@ -432,10 +440,10 @@ def main(argv=None):
     if not isinstance(h, dict):
         print("입력 오류: C1 산출(_raw/peers/핵심표본.json)이 없다")
         return 2
-    길 = lambda x: x if os.path.isabs(x) else os.path.join(peers, x)            # noqa: E731
+    길 = lambda x: x if os.path.isabs(x) else os.path.join(peers, x)  # noqa: E731
     try:
         열 = 열쇠짓기(h)
-        import 쌓기                                           # noqa: PLC0415
+        import 쌓기  # noqa: PLC0415
         옛, 왜 = (None, 끔글) if 쌓기.꺼졌나(폴더) else 저장본(열)
         if a.명령 == "찾기":
             if not 옛:
