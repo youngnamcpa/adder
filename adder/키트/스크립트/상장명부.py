@@ -54,7 +54,7 @@ KIND경로 = os.path.join(캐시칸, "상장명부_KIND.csv")
 
 def _kind받기():
     url = "https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "DCF-research"})
     데이터 = urllib.request.urlopen(req, timeout=60).read().decode("euc-kr", errors="ignore")
     행들 = re.findall(r"<tr>(.*?)</tr>", 데이터, re.S)
     표 = {}
@@ -74,7 +74,7 @@ def _폐지받기(시작, 끝):
         몸 = urllib.parse.urlencode(dict(method="searchDelCompanySub", currentPageSize="5000", pageIndex="1",
                                         orderMode="1", orderStat="D", searchMode="", forward="delcompany_down",
                                         searchCorpName="", marketType=값, repIsuSrtCd="", fromDate=시작, toDate=끝)).encode()
-        req = urllib.request.Request(url, data=몸, headers={"User-Agent": "Mozilla/5.0"})
+        req = urllib.request.Request(url, data=몸, headers={"User-Agent": "DCF-research"})
         데이터 = urllib.request.urlopen(req, timeout=60).read().decode("euc-kr", errors="ignore")
         for r in re.findall(r"<tr>(.*?)</tr>", 데이터, re.S)[1:]:
             c = [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
@@ -89,7 +89,7 @@ def _회사개요(코드):
     url = ("https://kind.krx.co.kr/common/companysummary.do?method=searchCompanySummaryOvrvwDetail"
            "&menuIndex=0&strIsurCd=%s&lstCd=undefined&taskDv=&spotIsuTrdMktTpCd=&methodType=0" % 코드[:5])
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "DCF-research"})
         글 = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
     except Exception:                                              # noqa: BLE001
         return {}

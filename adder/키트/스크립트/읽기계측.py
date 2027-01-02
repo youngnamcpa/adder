@@ -9,6 +9,7 @@
   껍데기 `.claude/agents/*.md` 하나마다 — 같은 방식
 한계  정적 추출이다. 「읽어라」 는 지시와 단순 언급을 가리지 않고, 실제로 읽었는지는 재지 않는다(실제 읽음은 발동 장부가 잰다).
       한 단계만 따라간다(지시서가 가리킨 문서가 다시 가리키는 문서는 세지 않는다).
+가리킴  백틱이 없어도 센다: `<경로>.md`, 「규칙/<이름>」, `.claude/갈래` 문서 이름(업종기법 등), 「<이름> 스킬」(2026-12-31 셈 넓힘)
 종료 코드 — 0 통과 · 2 입력 오류(키트가 펴진 폴더가 아니다).
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ if 여기 not in sys.path:
     sys.path.insert(0, 여기)
 
 형식 = "읽기계측/1"
-백틱 = re.compile(r"`([^`\s]+\.md)`")
+문서꼴 = re.compile(r"(?<![\w.-])((?:\.claude/)?(?:[\w-]+/)*[\w.-]*[\w-]\.md)|규칙/([\w-]+)|([\w-]+)` ?스킬|스킬 `/?([\w-]+)")
 
 
 def _글자(p):
@@ -43,14 +44,16 @@ def _문서(뿌리, 상):
 
 
 def _가리킨(뿌리, p):
-    """문서 p 의 글에 백틱으로 적힌 키트 안 .md 가운데 있는 것(상대 경로)."""
+    """문서 p 의 글이 가리킨 키트 안 .md 가운데 있는 것(상대 경로). 백틱 유무를 가리지 않는다."""
     try:
         글 = io.open(p, encoding="utf-8").read()
     except OSError:
         return []
     낸 = []
-    for m in 백틱.finditer(글):
-        상 = m.group(1).lstrip("./")
+    이름 = [os.path.basename(x)[:-3] for x in glob.glob(os.path.join(뿌리, ".claude", "갈래", "*.md"))]
+    for 상 in [m.group(1) or ("규칙/" + m.group(2) + ".md" if m.group(2) else ".claude/skills/%s/SKILL.md" % (m.group(3) or m.group(4)))
+              for m in 문서꼴.finditer(글)] + [".claude/갈래/%s.md" % x for x in 이름 if x in 글]:
+        상 = 상[2:] if 상.startswith("./") else 상
         for 후보 in (상, "규칙/" + 상, ".claude/갈래/" + 상):
             if os.path.isfile(os.path.join(뿌리, *후보.split("/"))) and 후보 not in 낸:
                 낸.append(후보)

@@ -158,7 +158,7 @@ def _있나(모듈):
         return False
 
 
-선택패키지 = (("truststore", ("truststore",), "KIRS 리포트 인증서"), ("pymupdf", ("pymupdf", "fitz"), "PDF 글 뽑기 · 인쇄용 레터 PDF"))
+선택패키지 = (("truststore", ("truststore",), "KIRS 리포트 인증서"), ("pymupdf", ("pymupdf", "fitz"), "PDF 글 뽑기"))
 필수패키지 = ("requests", "openpyxl", "formulas")       # formulas 는 L1 카드 2(H10)부터 필수다. 기본 사슬의 모델 점검과 엔진 = 워크북 대조가 쓴다
 
 

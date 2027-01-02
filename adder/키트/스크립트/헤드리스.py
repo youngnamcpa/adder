@@ -22,12 +22,12 @@ import sys
 환경이름 = "DCF_헤드리스"
 입력오류 = 2
 # 1.7 A0-4. 키트가 읽는 한글 환경변수 → ASCII 별칭. 읽는 곳은 `환경()` 하나다(공용 캐시는 예전부터 `DCF_공용캐시` · `DCF_SHARED_CACHE`)
-별칭 = {"DCF_헤드리스": "DCF_HEADLESS", "DCF_축적캐시": "DCF_ACCUM_CACHE", "DCF_유사기업대장": "DCF_PEER_LEDGER", "DCF_참고신호": "DCF_REF_SIGNALS"}
+별칭 = {"DCF_헤드리스": "DCF_HEADLESS", "DCF_축적캐시": "DCF_ACCUM_CACHE", "DCF_유사기업대장": "DCF_PEER_LEDGER"}
 _참글 = ("1", "켬", "on", "true", "yes")
 
 
 def _같은값(이름, a, b):
-    if 이름 in (환경이름, "DCF_참고신호"):                       # 켜기 글은 뜻으로 견준다(1 과 on 은 같다)
+    if 이름 == 환경이름:                       # 켜기 글은 뜻으로 견준다(1 과 on 은 같다)
         return (a.strip().lower() in _참글) == (b.strip().lower() in _참글)
     return a.strip() == b.strip()
 

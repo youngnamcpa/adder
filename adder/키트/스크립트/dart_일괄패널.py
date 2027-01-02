@@ -52,7 +52,7 @@ if 여기 not in sys.path:
 from 종료코드 import 통과, 입력오류  # noqa: E402
 
 주소 = "https://opendart.fss.or.kr"
-머리H = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128 Safari/537.36", "Accept-Language": "ko-KR,ko;q=0.9"}
+머리H = {"User-Agent": "DCF-research", "Accept-Language": "ko-KR,ko;q=0.9"}
 표들 = ("BS", "PL", "CF")
 금융낱말 = ("금융기타", "보험", "은행", "증권")
 

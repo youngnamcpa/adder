@@ -1,0 +1,6 @@
+{
+ "뜻": "약관 · robots · 로그인 벽이거나 전사 사다리 밖인 게시처. `IR묶음.py 전사` 와 발동장부 훅이 거부한다. Yahoo 는 허용길(주가)만. 연락처머리는 그 머리를 요구하는 곳이라 403 뒤에도 그 머리로 받는다",
+ "도메인": ["fool.com", "nasdaq.com", "finance.yahoo.com", "valueline.com", "seekingalpha.com", "spglobal.com", "moodys.com", "morningstar.com", "stockanalysis.com"],
+ "허용길": {"finance.yahoo.com": ["/v8/finance/chart/"]},
+ "연락처머리": ["sec.gov"]
+}

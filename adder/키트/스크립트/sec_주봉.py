@@ -4,7 +4,7 @@
 **회귀 창 기본 5년 주간.** 옛 기본은 3년(365×3+14일)이었다. 창년은 인자다.
 기대 주 수 = 52 × 창년 + 1(5년이면 261주). 그보다 적으면 상장 이력 · 창구 결손이다 — 표본 수를 그대로 적는다.
 
-**처방:** Yahoo chart API 가 기간을 지정한 주봉을 무인증 1콜(1초 안 · 3년 주봉)에 준다.
+**처방:** Yahoo chart API(주가만 허용)가 기간을 지정한 주봉을 무인증 1콜(1초 안 · 3년 주봉)에 준다.
 ADR(VLVLY)·해외 상장(123456.KS)까지 같은 창구다. **가격 수익률이 기본이다(「로그 · 가격 수익률로
 통일(배당 미포함)」).** 지수(^GSPC · 그 나라 넓은 지수)는 가격 지수라 종목도 가격(분할만 조정된 `close`)으로 맞춘다 — 종목만 배당 포함
 수정주가(adjclose)를 쓰면 종목은 총수익 · 지수는 가격이라 베타가 배당만큼 어긋난다. 총수익으로 맞추려면 `--총수익`(종목 adjclose) 과
@@ -56,7 +56,7 @@ import urllib.request
 
 sys.stdout.reconfigure(encoding="utf-8")
 PEER = os.environ.get("DCF_PEER_CACHE") or os.path.join(os.getcwd(), "_raw", "peers")      # main() 이 --캐시 로 바꿀 수 있다 · 사슬은 환경변수로
-머리 = {"User-Agent": "Mozilla/5.0"}
+머리 = {"User-Agent": "DCF-research"}
 창년 = 5                                                # main() 이 --창년 으로 바꾼다
 
 

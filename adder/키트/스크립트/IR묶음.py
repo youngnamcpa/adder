@@ -34,6 +34,7 @@ import os
 import re
 import sys
 import time
+import urllib.parse
 
 여기 = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, 여기)
@@ -303,7 +304,7 @@ def 판단근거(판):
     if c.get("상태") == "전문":
         return "콜 전사 전문 · IR 자료로 판단"
     if IR자료있음(판):
-        return "공개 전사 없음 · IR 자료로 판단"
+        return ("전사는 금지 게시처" if c.get("상태") == "거부" else "공개 전사 없음") + " · IR 자료로 판단"
     return "공개 전사 없음 · IR 자료 미확보"
 
 
@@ -325,8 +326,9 @@ def 확인상태(판):
     if "기타" in 종류:                                          # 이름으로 종류를 못 가린 첨부. 발표자료라고도 없다고도 적지 않는다
         있음.append("회사가 공개한 그 밖의 실적 자료")
     본 = any(("%s" % x.get("누가")) == "본선" for x in 판.get("읽음") or [])
-    return {"읽음": 있음 if 본 else [], "못읽음": [] if 본 else 있음,
-            "없음": [k for k, v in 있 if not v and not (k == "잠정실적 공시" and 판.get("시장") != "KR")]}
+    거 = [x["까닭"] for x in 판.get("콜전사") or [] if x.get("분기") == "이번" and x.get("상태") == "거부"]
+    return {"읽음": 있음 if 본 else [], "못읽음": [] if 본 else 있음, "거부": 거,
+            "없음": [k for k, v in 있 if not v and not (k == "잠정실적 공시" and 판.get("시장") != "KR") and not (거 and "전사" in k)]}
 
 
 def 상태글(판):
@@ -347,6 +349,7 @@ def 상태글(판):
         글.append("%s 받았으나 끝까지 읽은 기록이 없습니다." % 묶(상["못읽음"], "은", "는"))
     if 상["없음"]:
         글.append("%s 구하지 못했습니다." % 묶(상["없음"], "은", "는"))
+    글 += 상.get("거부") or []
     return " ".join(글)
 
 
@@ -490,12 +493,12 @@ def 전사측정넣기(가정경로, 출처, 글자수, 화자수, 질의응답,
     return 칸
 
 
-def 해당없음(가정경로, 까닭, 분기="이번"):
+def 해당없음(가정경로, 까닭, 분기="이번", 상태="해당없음"):
     _, p = 자리(가정경로)
     판 = _읽기(p) or 받기(가정경로)
     if len((까닭 or "").strip()) < 10:
         raise SystemExit("까닭은 10자 이상 — 무엇을 확인했고 왜 콜이 없나(회사 IR 일정 · 공시)")
-    판["콜전사"] = [c for c in 판.get("콜전사") or [] if c.get("분기") != 분기] + [{"분기": 분기, "상태": "해당없음", "까닭": 까닭.strip()}]
+    판["콜전사"] = [c for c in 판.get("콜전사") or [] if c.get("분기") != 분기] + [{"분기": 분기, "상태": 상태, "까닭": 까닭.strip()}]
     _쓰기(p, 판)
 
 
@@ -582,6 +585,13 @@ def main(argv=None):
     if a.명령 == "전사":
         if not a.출처 or not (a.파일 or a.글자수):
             ap.error("전사 — --출처 와 함께 --파일(글) 또는 --글자수 · --화자수 · --질의응답(브라우저 열람 측정)이 필요하다")
+        호 = urllib.parse.urlparse(a.출처 if "//" in a.출처 else "//" + a.출처).hostname or ""
+        금 = json.load(io.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "금지게시처.json"), encoding="utf-8"))["도메인"]
+        if any(호 == d or 호.endswith("." + d) for d in 금):
+            print("거부 — %s 는 금지 게시처다(금지게시처.json)" % 호)
+            if a.가정:
+                해당없음(a.가정, "실적 발표 전사가 금지 게시처(%s)에만 있어 쓰지 않았습니다." % 호, a.분기, "거부")
+            return 2
         칸 = 전사넣기(a.가정, a.파일, a.출처, a.분기) if a.파일 else             전사측정넣기(a.가정, a.출처, a.글자수, a.화자수, a.질의응답 == "예", a.분기)
         print("콜 전사 %s — %s · 글자 %d · 질의응답 %s · 화자 %d%s" % (a.분기, 칸["상태"], 칸["글자수"], "있음" if 칸["질의응답표지"] else "없음",
                                                         칸["화자수"], (" · " + 칸["까닭"]) if 칸.get("까닭") else ""))

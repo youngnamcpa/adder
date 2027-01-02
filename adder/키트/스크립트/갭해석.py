@@ -32,7 +32,7 @@
   ⑪ 비교 대상 수          배수 대조의 비교 대상 가운데 핵심 유사기업이 한 곳뿐이면 경보 글(자체검사 91)
 
 산출 가정 곁 `_raw/갭해석.json` — 「갭해석/1」: 형식 · 만든날 · 가정해시 · 평가기준일 · 위치 · 시장변동 · 지주 · 배수 · 시나리오폭 · 영구짝 ·
-근거리폭 · 시장기대 · 영구점검 · 자기배수 · 동종수 · 신호[] ·
+근거리폭 · 영구점검 · 자기배수 · 동종수 · 신호[] ·
 값을바꿈: false. 레터는 장부 키 「파일:갭해석:…」 로 숫자를 부른다(게이트가 해시로 같은 파일인지 본다).
 종료 코드 — 0 통과 · 2 입력오류(가정 파일 없음 · JSON 깨짐 · 엔진 계산 실패).
 """
@@ -222,7 +222,7 @@ def 지수받기(가정, 자리, 설=None):
     if 관 == "KR":
         u = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1&startTime=%s&endTime=%s&timeframe=day"
              % (지설["코드"], 시작.strftime("%Y%m%d"), T.strftime("%Y%m%d")))
-        글 = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "ignore")
+        글 = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "DCF-research"}), timeout=30).read().decode("utf-8", "ignore")
         for 행 in 글.splitlines():
             칸 = [c.strip().strip("'\"[] ") for c in 행.split(",")]
             if len(칸) >= 5 and 칸[0].isdigit() and len(칸[0]) == 8:
@@ -231,7 +231,7 @@ def 지수받기(가정, 자리, 설=None):
         p1 = int(datetime.datetime(시작.year, 시작.month, 시작.day, tzinfo=datetime.timezone.utc).timestamp())
         p2 = int(datetime.datetime(T.year, T.month, T.day, tzinfo=datetime.timezone.utc).timestamp()) + 86400
         u = "https://query1.finance.yahoo.com/v8/finance/chart/%s?period1=%d&period2=%d&interval=1d" % (urllib.parse.quote(지설["코드"]), p1, p2)
-        d = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8"))
+        d = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "DCF-research"}), timeout=30).read().decode("utf-8"))
         r = ((d.get("chart") or {}).get("result") or [None])[0] or {}
         ts, cl = r.get("timestamp") or [], (((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
         for t, c in zip(ts, cl):
@@ -332,16 +332,6 @@ def 지주(가정, R, 설=None):
                      "식": "비지배는 그 부문을 더한 배수로 뺀다 — 기준 주당 − Σ 비지배 장부 × (배수 − 조정률) × 주당계수"}
     return out
 
-
-def 배제문장(글, 설=None):
-    """「차이는 지주 · 비영업 몫이 아니다」 꼴의 배제 결론 문장 → [문장]. 게이트가 지주 셈 절 없이 이 문장이 서면 막는다."""
-    s = ((설 or 설정()).get("지주") or {})
-    말, 대 = s.get("배제말") or [], s.get("배제대상말") or []
-    낸 = []
-    for 문 in [x.strip() for x in ("%s" % 글).replace("\n", " ").split(".") if x.strip()]:
-        if any(m in 문 for m in 말) and any(d in 문 for d in 대):
-            낸.append(문[:160])
-    return 낸
 
 
 # ══════════════════════════════════════════════════════════════════ ④ 배수 대조
@@ -872,7 +862,7 @@ def 근거리폭(가정, R들, 자리=None, 설=None):
         if 한["매출폭"] is not None and 전 is not None and 한["매출폭"] < 전 - 1e-12:
             out["좁음"].append({"줄": i, "해": y, "무엇": "매출", "견줌": "전망실현", "폭": 한["매출폭"], "잣대": 전})
     for z in out["좁음"]:
-        말 = {"매출": "매출액 증가율", "이익률": "영업이익률"}[z["무엇"]]      # 「매출 증가」 는 투자자 모드 네 질문(Q2)으로 가는 낱말 — 시나리오 폭(J01)으로 가게 「매출액」
+        말 = {"매출": "매출액 증가율", "이익률": "영업이익률"}[z["무엇"]]      # 「매출 증가」 는 투자자 모드 세 질문(Q2)으로 가는 낱말 — 시나리오 폭(J01)으로 가게 「매출액」
         잣말 = (("과거 연간 매출액 증가율의 %d ~ %d 분위 폭" if z["무엇"] == "매출" else "과거 영업이익률 한 해 변화의 %d ~ %d 분위 폭") % (round(100 * q1), round(100 * q9))
                if z["견줌"] == "과거" else "회사 매출 전망과 실제의 오차 %d ~ %d 분위 폭" % (round(100 * q1), round(100 * q9)))
         out["경보"].append("FY%dE %s 시나리오 폭 %.1f%%p 가 %s %.1f%%p 보다 좁다" % (z["해"], 말, 100 * z["폭"], 잣말, 100 * z["잣대"]))
@@ -909,70 +899,6 @@ def _자리말(자, p, 무엇):
     return {"쪽": "하위", "곳": max(1, int(round(100 * p)))}
 
 
-def 시장기대(가정, R들, 종가, 설=None):
-    """⑧ 평가기준일 종가에서 역산한 예측기간 매출 연평균 증가율 · 영구기간 영업이익률이 국내 공시 분위표(`기저율표_KR.json` — 원화 회사)의
-    같은 크기 회사 분포에서 어디인지. 기준 시나리오 값의 자리도 함께. 판단하지 않는다. 미국 · 원화 밖 회사는 표가 없어 「해당 없음」 과 까닭."""
-    import importlib                                          # noqa: PLC0415
-    import 기저율표 as T                                     # noqa: PLC0415
-    M = importlib.import_module("엔진.민감도")
-    통 = ("%s" % ((가정.get("메타") or {}).get("표시통화") or "")).upper()
-    if 통 != "KRW" or 관할(가정) != "KR":
-        return {"해당": False, "까닭": "국내 상장사 분위표는 원화로 공시하는 국내 회사만 담는다. 이 회사(%s · %s)에 맞는 표가 키트에 없어 싣지 않는다" % (관할(가정), 통 or "통화 없음")}
-    if _n(종가) is None:
-        return {"해당": False, "까닭": "평가기준일 종가가 없다"}
-    t = T.표읽기()
-    상한, 판 = T.고르기(t, (가정.get("메타") or {}).get("평가기준일"))
-    if 판 is None:
-        return {"해당": False, "까닭": "평가기준일에 맞는 분위표 판이 없다"}
-    규모, 원, 규모해 = T.규모찾기(가정, t)
-    최소 = int((t.get("공개문턱") or {}).get("관측") or t.get("최소관측") or 30)
-    R = R들["기준"]
-    연 = sum(((R["기간"]["속성"].get(c) or {}).get("년") or 0.0) for c in R["기간"]["열"] if (R["기간"]["속성"].get(c) or {}).get("구분") == "예측")
-    창들 = sorted({r.get("창(년)") for r in 판.get("매출성장분위") or [] if r.get("창(년)")})
-    아래창 = [w for w in 창들 if w <= 연 + 1e-9]
-    창 = (아래창[-1] if 아래창 else (창들[0] if 창들 else None))
-    out = {"해당": True, "판": 상한, "규모": 규모, "규모해": 규모해, "예측연수": 연, "창": 창, "축": []}
-    성줄 = T.성장줄(판, 창, 규모, 최소) if 창 else None
-    이줄 = None
-    for 이름 in (("같은 규모(%s)" % 규모) if 규모 else None, "전체"):
-        r = T.이익률줄(판, 이름) if 이름 else None
-        if r and _n(r.get("q50")) is not None and (r.get("관측수") or 0) >= 최소:
-            이줄 = r
-            break
-    for 키, 손, 줄, 값키 in (("성장", "성장고정마진", 성줄, "값"), ("이익률", "영구이익률", 이줄, "내재영구이익률")):
-        한 = {"키": 키, "집단": (줄 or {}).get("집단"), "관측수": (줄 or {}).get("관측수"), "회사수": (줄 or {}).get("회사수")}
-        if not 줄:
-            한["까닭"] = "분위표에 쓸 줄이 없다(관측 %d 미만)" % 최소
-            out["축"].append(한)
-            continue
-        한["q"] = {k: _n(줄.get(k)) for k in ("q10", "q25", "q50", "q75", "q90")}
-        try:
-            r = M.역산(가정, _n(종가), "기준", 손)
-        except Exception as e:                               # noqa: BLE001
-            r = {"까닭": "계산실패", "결과": "%s" % e}
-        시장 = _n(r.get(값키)) if r.get("까닭") is None else None
-        if 키 == "이익률" and 시장 is None and r.get("까닭") is None:
-            시장 = _n(r.get("값"))
-        기준 = M.매출CAGR(R) if 키 == "성장" else _n(_요(R).get("영구기간영업이익률"))
-        한["시장"], 한["기준"] = 시장, 기준
-        if 시장 is None:
-            한["까닭"] = "종가에서 역산하지 못했다(%s)" % (r.get("결과") or r.get("까닭") or "풀이 없음")
-        범 = ((설 or 설정()).get("시장기대") or {}).get("현실범위", {}).get(키) or [None, None]
-        if 시장 is not None and ((_n(범[0]) is not None and 시장 < _n(범[0])) or (_n(범[1]) is not None and 시장 > _n(범[1]))):
-            한["현실밖"] = True                               # 다른 가정을 고정하고 이 값 하나로 종가에 맞춘 풀이가 계속기업의 범위를 벗어났다 — 자리를 매기지 않는다
-            한["현실범위"] = 범
-        for 쪽, v in (("시장", None if 한.get("현실밖") else 시장), ("기준", 기준)):
-            자, p = _분위자리(v, 한["q"])
-            한[쪽 + "자리"] = 자
-            한[쪽 + "분위"] = p
-            말 = _자리말(자, p, 키)
-            if 말:
-                한[쪽 + "쪽"], 한[쪽 + "곳"] = 말["쪽"], 말["곳"]
-        out["축"].append(한)
-    return out
-
-
-# ══════════════════════════════════════════════════════════════════ ⑨ 영구가치 점검표
 def 물가목표(가정):
     """판단규칙표 J09 「목표」(표시통화의 나라) — (값, 나라) 또는 (None, None)."""
     try:
@@ -1133,7 +1059,7 @@ def _naver월(종목, 시작, 끝):
     import urllib.request                                   # noqa: PLC0415
     u = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1&startTime=%s&endTime=%s&timeframe=month"
          % (종목, 시작.strftime("%Y%m%d"), 끝.strftime("%Y%m%d")))
-    글 = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "ignore")
+    글 = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "DCF-research"}), timeout=30).read().decode("utf-8", "ignore")
     줄 = []
     for 행 in 글.splitlines():
         칸 = [c.strip().strip("'\"[] ") for c in 행.split(",")]
@@ -1148,7 +1074,7 @@ def _yahoo월(종목, 시작, 끝):
     p1 = int(datetime.datetime(시작.year, 시작.month, 시작.day, tzinfo=datetime.timezone.utc).timestamp())
     p2 = int(datetime.datetime(끝.year, 끝.month, 끝.day, tzinfo=datetime.timezone.utc).timestamp()) + 86400
     u = "https://query1.finance.yahoo.com/v8/finance/chart/%s?period1=%d&period2=%d&interval=1mo" % (urllib.parse.quote(종목), p1, p2)
-    d = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8"))
+    d = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "DCF-research"}), timeout=30).read().decode("utf-8"))
     r = ((d.get("chart") or {}).get("result") or [None])[0] or {}
     ts, cl = r.get("timestamp") or [], (((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
     return ([(datetime.datetime.fromtimestamp(t, datetime.timezone.utc).date().isoformat(), float(c)) for t, c in zip(ts, cl) if c is not None],
@@ -1386,10 +1312,6 @@ def 셈(가정, 자리, R들=None, 설=None):
     낸["근거리폭"] = 근거리폭(가정, R들, 자리, 설)
     for g in 낸["근거리폭"].get("경보") or []:              # 경보는 자체검사 89 가 낸다(여기서는 참고 — 두 번 세지 않는다)
         낸["신호"].append({"출처": "갭해석", "종류": "첫 두 해 폭", "대상": "비관 · 낙관", "값": None, "등급": "참고", "글": g})
-    try:
-        낸["시장기대"] = 시장기대(가정, R들, 종, 설)
-    except Exception as e:                                   # noqa: BLE001
-        낸["시장기대"] = {"해당": False, "까닭": "셈 실패 — %s" % e}
     낸["영구점검"] = 영구점검(가정, R들, 자리, 설, 낸["영구짝"])
     for g in 낸["영구점검"].get("경보") or []:              # 경보는 자체검사 90 이 낸다
         낸["신호"].append({"출처": "갭해석", "종류": "영구가치 점검", "대상": "기준", "값": None, "등급": "참고", "글": g})

@@ -10,8 +10,8 @@ formulas==1.3.4
 # pywin32; sys_platform == "win32"
 # 선택 — 한국IR협의회 리서치 보고서 받기(kirs_리포트.py): 사이트 인증서 사슬이 certifi 로 검증되지 않아 운영체제 저장소를 쓴다
 # truststore
-# 선택: PDF 글 뽑기(pdf글.py · IR묶음.py · 없으면 pdftotext 로 내려간다)와 인쇄용 레터 PDF(레터쪽.py --PDF · `회차실행 --단계 PDF`).
-# 레터 PDF 를 낼 때는 필수다(없으면 설치 줄을 찍고 멈춘다). 기본 사슬(레터 HTML)은 쓰지 않는다. 키트에 싣지 않는다
+# 선택: PDF 글 뽑기(pdf글.py · IR묶음.py · 없으면 pdftotext 로 내려간다).
+# 키트에 싣지 않는다
 # pymupdf
 #
 # 키트 파이썬은 키트 전용 가상환경 ~/.dcf캐시/venv 하나다(이 컴퓨터에서 한 번 · 평가 폴더마다 다시 만들지 않는다).

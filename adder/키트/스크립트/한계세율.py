@@ -63,7 +63,7 @@ except Exception:                                     # noqa: BLE001  출력을 
 여기 = os.path.dirname(os.path.abspath(__file__))
 표경로 = os.path.join(여기, "한계세율표_KR.json")
 DRF = "https://www.law.go.kr/DRF/"
-H = {"User-Agent": "Mozilla/5.0"}
+H = {"User-Agent": "DCF-research"}
 
 법령 = {
     "법인세": {"법령명": "법인세법", "JO": "005500", "조문": "법인세법 제55조제1항", "조패턴": r"제55조(?!의)"},

@@ -298,9 +298,6 @@ def 하위목록(구, p):
     return sorted(x["번호"] for x in 구.목록("매출구분") if _n(x.get("상위")) == p)
 
 
-def 하위인가(구분):
-    return 구분 is not None and _n(구분.get("상위")) > 0
-
 
 def 빌린곳(구):
     """R1a(K2) — {라인 j: [그 라인을 빌려 쓰는 구분 s …]} (차례대로)."""
@@ -1224,8 +1221,10 @@ def 계산(읽, 틀, 구):
         누 = 틀.누계열
         f0 = (년[누] if 누 is not None else 0.0) + 0.5
 
+        흔배 = ((읽.가정.get("_민감도") or {}).get("판매량배") or {})   # 자체검사 판매량 흔들기: 기준일 수준은 실적이라 흔들기 전 지수로 맞춘다
+
         def 증가L0(s):
-            return _n(지수[s][첫예측]) ** f0
+            return (_n(지수[s][첫예측]) / (_n(흔배.get(str(s))) or 1.0)) ** f0
 
         def 다음(s, i):
             return _n(지수[s][i + 1]) if i + 1 < n else _n(지수[s][i])

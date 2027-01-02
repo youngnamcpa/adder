@@ -7,7 +7,7 @@
 설계 원칙:
   1. 계산은 파이썬 엔진만 한다: 브라우저는 어림셈 수식을 계산하지 않고, 파이썬 `dcf엔진.계산()`이 미리 산출한
      125개(5 × 5 × 5) 정밀 격자와 3대 시나리오(비관·기준·낙관) 장부 값만 조회한다.
-  2. 투자권유 금지어 0건: `레터인터랙티브.py`와 동일하게 목표주가·적정가치·저평가·고평가·매수·매도·상승여력 표현을 쓰지 않는다.
+  2. 투자권유 금지어 0건: `레터HTML.py`와 동일하게 목표주가·적정가치·저평가·고평가·매수·매도·상승여력 표현을 쓰지 않는다.
   3. 인물 사칭 금지: 지어낸 1인칭 발언 대신 '다모다란 방법론(Narrative & Numbers · 3P 프레임워크) 기반 멘토'로 표기한다.
   4. 사람이 최종 결정: 각 단계는 관측 수치·반문·체크포인트만 제시하고 회계사가 직접 서명(Sign-off)한다.
 """
@@ -468,7 +468,7 @@ def build_duet_bundle(g_path: str, cli_price: float | None = None) -> tuple[dict
         "wacc": round(_wv("27") * 100, 2),
     }
 
-    # Build Mentor Session JSON (Fable 5.2 Part 4 schema)
+    # Build Mentor Session JSON
     ronic_pct = round(_num(y_base.get("영구ROIC")) * 100, 2)
     inc_roic_pct = round(_num(y_base.get("증분ROIC")) * 100, 2)
     tv_wacc_pct = round(_num(y_base.get("영구기간WACC")) * 100, 2)

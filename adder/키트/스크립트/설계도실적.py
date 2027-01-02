@@ -166,7 +166,7 @@ def 모으기(bp, a2, a2경로):
 
 
 # ─────────────────────── A2 에 없는 매출 구분 실적 · 주식 줄 · 기말 종가를 이미 받아 둔 공시 원천에서(빈칸만)
-# 매출 구분: 회차 `_raw/**/<접수번호>.txt`(dart_fetch 원문) 연결 주석 「품목별 구분」 표. 표 읽기는 `표현실현.품목표` 를 그대로 쓴다.
+# 매출 구분: 회차 `_raw/**/<접수번호>.txt`(dart_fetch 원문) 연결 주석 「품목별 구분」 표. 표 읽기는 `품목표`.
 #   FY 열은 그해 사업보고서 당기 표, 없으면 다음 해 사업보고서 전기 표. 누계 열은 그 분기 · 반기 보고서 당기 누적 표.
 #   표 합계가 그 열 손익 매출액(A2)과 같고 품목 합이 표 합계와 같은 표만 쓴다(별도 표 · 다른 표를 고르지 않는다)
 # 주식 줄: `dart_shares.py` 캐시 `_raw/peers/shares/<고유번호>_<해>_<보고서>.json`(주식총수현황). 결산일(stlm_dt)이 열 끝날과 같은 응답만
@@ -188,23 +188,21 @@ def _원문들(뿌리):
 
 def _보고서들(뿌리, 결산월):
     """`_raw/dart_제출이력.json` 의 정기보고서. 돌려줌 {(회계연도, 1Q|H|3Q|FY): [접수번호 …](늦은 것 먼저)}."""
-    import 표현실현 as 표현                                       # noqa: PLC0415
     d = _읽기(os.path.join(뿌리, "dart_제출이력.json"))
     낸 = {}
     for r in (d.get("list") or []) if isinstance(d, dict) else []:
-        k = 표현.보고종류(r.get("report_nm"), 결산월)
+        k = 보고종류(r.get("report_nm"), 결산월)
         if k and r.get("rcept_no"):
             낸.setdefault(k, []).append(r["rcept_no"])
     return {k: sorted(v, reverse=True) for k, v in 낸.items()}
 
 
 def _품목표들(글, 이름들):
-    """원문 글 안 품목별 표 후보. 돌려줌 [(앞 꼬리표, 단위 배(원), 꼴수, 표현실현.품목표 결과)]. 품목 합이 표 합계와 같은 것만."""
+    """원문 글 안 품목별 표 후보. 돌려줌 [(앞 꼬리표, 단위 배(원), 꼴수, 품목표 결과)]. 품목 합이 표 합계와 같은 것만."""
     import itertools                                              # noqa: PLC0415
     import re                                                     # noqa: PLC0415
     import 도착점가드 as 가드                                       # noqa: PLC0415
-    import 표현실현 as 표현                                       # noqa: PLC0415
-    t = 표현.정규(글)
+    t = 정규(글)
     낸 = []
     차례들 = [list(이름들)] + ([list(x) for x in itertools.permutations(이름들)][1:] if len(이름들) <= 4 else [])
     for 차례 in 차례들:
@@ -216,7 +214,7 @@ def _품목표들(글, 이름들):
                 continue
             꼬 = re.findall(r"(당기|전기|당분기|전분기|당반기|전반기)", 앞)
             for 꼴수 in (1, 2):
-                v = 표현.품목표(t[m.start():m.start() + 900], 차례, 꼴수)
+                v = 품목표(t[m.start():m.start() + 900], 차례, 꼴수)
                 if v and v[5] == 0:
                     낸.append((꼬[-1] if 꼬 else "", 풀[1], 꼴수, v))
         if 낸:
@@ -558,6 +556,78 @@ def main(argv=None):
     ap.add_argument("--덮기", action="store_true", help="설계도에 적힌 값이 A2 와 달라도 A2 로 덮는다")
     a = ap.parse_args(argv)
     return 돌리기(a.설계도, a.원천, a.확인, a.덮기)
+
+
+
+
+def 정규(s):
+    return re.sub(r"\s+", " ", (s or "").replace("&cr;", " ")).strip()
+
+
+def 보고종류(report_nm, 결산월=12):
+    """(회계연도 끝 해, 1Q|H|3Q|FY) — 회계연도 끝 해로 이름을 붙인다."""
+    m = re.search(r"\((\d{4})\.(\d{2})\)", report_nm or "")
+    if not m:
+        return None
+    y, mm = int(m.group(1)), int(m.group(2))
+    if "사업보고서" in report_nm:
+        종 = "FY"
+    elif "반기보고서" in report_nm:
+        종 = "H"
+    elif "분기보고서" in report_nm:
+        off = (mm - 결산월) % 12
+        종 = {3: "1Q", 9: "3Q"}.get(off)
+        if 종 is None:
+            return None
+    else:
+        return None
+    off = (mm - 결산월) % 12
+    회 = y if off == 0 else (y + 1 if mm > 결산월 else y)
+    return 회, 종
+
+
+_표현수 = r"\(?-?[\d,]+\)?"
+
+
+def _숫자(s):
+    s = s.strip()
+    neg = s.startswith("(") or s.startswith("-")
+    v = int(re.sub(r"[^\d]", "", s))
+    return -v if neg else v
+
+
+def 품목표(글, 표이름들, 꼴수):
+    """연결 표(첫 번째로 합계가 맞는 표)의 당기 값.
+    ㄴ꼴 — 「A B 기타 … 수익(매출액) n…」(품목 이름이 머리에 이어 나오고 숫자는 품목 · 합계 순, 꼴수 2 면 3개월 · 누적 짝)
+    ㄱ꼴 — 「A n n B n n 기타 n n 합 계 n n」(행마다 숫자 2 · 4개 — 당기[3개월 누적] 전기)
+    돌려줌 — ({품목: 값}, {품목: 누적}, 합계, 합계누적, 꼴, 합계차) 또는 None."""
+    t = 정규(글)
+    n = len(표이름들)
+    이음 = r"\s+".join(re.escape(x) for x in 표이름들)
+    후보 = []
+    for m in re.finditer(r"%s.{0,200}?수익(?:\(매출액\))? ((?:%s ){%d})" % (이음, _표현수, (n + 1) * 꼴수), t):
+        ns = [_숫자(x) for x in m.group(1).split()]
+        if 꼴수 == 1:
+            값 = dict(zip(표이름들, ns[:n]))
+            후보.append((값, {}, ns[n], None, "ㄴ꼴"))
+        else:
+            값 = {표이름들[i]: ns[2 * i] for i in range(n)}
+            누 = {표이름들[i]: ns[2 * i + 1] for i in range(n)}
+            후보.append((값, 누, ns[2 * n], ns[2 * n + 1], "ㄴ꼴"))
+    줄 = "".join(r"%s ((?:%s ){%d})" % (re.escape(x), _표현수, 2 * 꼴수) for x in 표이름들)
+    for m in re.finditer(줄 + r"합 ?계 ((?:%s ?){%d})" % (_표현수, 2 * 꼴수), t):
+        g = [[_숫자(x) for x in m.group(i).split()] for i in range(1, n + 2)]
+        값 = {표이름들[i]: g[i][0] for i in range(n)}
+        누 = {표이름들[i]: g[i][1] for i in range(n)} if 꼴수 == 2 else {}
+        후보.append((값, 누, g[n][0], g[n][1] if 꼴수 == 2 else None, "ㄱ꼴"))
+    if not 후보:
+        return None
+    후보.sort(key=lambda c: 0 if c[4] == "ㄴ꼴" else 1)
+    for c in 후보:
+        if sum(c[0].values()) == c[2]:
+            return c + (0,)
+    c = 후보[0]
+    return c + (sum(c[0].values()) - c[2],)
 
 
 if __name__ == "__main__":

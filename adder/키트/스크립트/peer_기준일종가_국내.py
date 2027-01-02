@@ -15,7 +15,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 # DCF_RUN_ROOT(사슬 `--폴더` 가 넘긴다)면 그 회차에 쓴다 — 본체 경로로 돌려도 본체 _raw 에 쌓지 않게
 ROOT = os.environ.get("DCF_RUN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEER = os.path.join(ROOT, "_raw", "peers")
-H = {"User-Agent": "Mozilla/5.0"}
+H = {"User-Agent": "DCF-research"}
 URL = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1"
        "&startTime=%s&endTime=%s&timeframe=day")
 

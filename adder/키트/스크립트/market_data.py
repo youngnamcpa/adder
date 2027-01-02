@@ -73,13 +73,12 @@ import requests
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "_raw")          # 폴더는 쓸 때 만든다(import 때 만들면 본체에 빈 `_raw/` 가 생긴다)
-H = {"User-Agent": "Mozilla/5.0"}
+H = {"User-Agent": "DCF-research"}
 TODAY = dt.date.today().isoformat()
 # **다모다란 주소를 박아 두지 않는다**(키트 규칙/원천_1.md 「데이터 소스」 — 자료 페이지의 링크에서 찾는다 · 안 보이면 멈춘다).
 # 자료 페이지를 읽어 파일 링크를 고르고(`다모다란주소`), 그 디렉터리를 판 파일들(July · 보관판)의 바탕으로 쓴다.
-# 아래 주소는 링크를 못 찾았을 때 「확인 불가」 안내 문장에만 쓴다 — 받는 데 쓰지 않는다.
 자료페이지 = "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datacurrent.html"
-_DAMO안내 = "https://pages.stern.nyu.edu/~adamodar/pc/datasets/"
+분류페이지 = "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/databreakdown.html"      # indname.xls 링크는 이 페이지에만 있다
 # 캐시 꼴의 판 — 공용 캐시가 이 판이 아니면(옛 꼴) 쓰지 않는다. 꼴(칸 · 경보 규칙)을 바꾸면 올린다
 # — 국가 행 넷(부도 스프레드 · 성숙시장 · CRP · Total)과 차감 무위험이자율 · 국가 세율 칸을 더했다
 캐시판 = "2026-12-13"
@@ -169,27 +168,26 @@ _링크표 = None
 
 
 def 다모다란주소(fn):
-    """자료 페이지(datacurrent.html)의 링크에서 파일 `fn` 의 주소 → (주소, None) · 못 찾으면 (None, 까닭)."""
+    """자료 페이지(datacurrent.html)와 분류 페이지(databreakdown.html)의 링크에서 파일 `fn` 의 주소 → (주소, None) · 못 찾으면 (None, 까닭)."""
     global _링크표
     import re
     from urllib.parse import urljoin
     if _링크표 is None:
-        try:
-            r = _get(자료페이지, timeout=60)
-            r.raise_for_status()
-            _링크표 = {}
-            for x in re.findall(r"""href\s*=\s*["']([^"'#]+)["']""", r.text, re.I):
-                u = urljoin(자료페이지, x.strip())
-                _링크표.setdefault(os.path.basename(u).lower(), u)
-        except Exception as e:                               # noqa: BLE001 — 오프라인 · 막힘
-            _링크표 = {"__실패": "%s" % type(e).__name__}
+        _링크표 = {}
+        for 쪽 in (자료페이지, 분류페이지):
+            try:
+                r = _get(쪽, timeout=60)
+                r.raise_for_status()
+                for x in re.findall(r"""href\s*=\s*["']([^"'#]+)["']""", r.text, re.I):
+                    u = urljoin(쪽, x.strip())
+                    _링크표.setdefault(os.path.basename(u).lower(), u)
+            except Exception as e:                           # noqa: BLE001 — 오프라인 · 막힘
+                _링크표.setdefault("__실패", "%s %s" % (os.path.basename(쪽), type(e).__name__))
     u = _링크표.get(fn.lower())
     if u:
         return u, None
-    if "__실패" in _링크표:
-        return None, "자료 페이지를 못 열었다(%s) — 받지 않는다. 손으로 확인할 곳: %s · 옛 주소 %s%s" % (
-            _링크표["__실패"], 자료페이지, _DAMO안내, fn)
-    return None, "자료 페이지에 %s 링크가 없다 — 멈춘다(주소를 짐작하지 않는다). 옛 주소 %s%s 는 손으로만 확인" % (fn, _DAMO안내, fn)
+    return None, "%s 링크를 못 찾았다(%s) — 받지 않는다(주소를 짐작하지 않는다). 손으로 확인할 곳: %s · %s" % (
+        fn, _링크표.get("__실패") or "페이지에 링크 없음", 자료페이지, 분류페이지)
 
 
 def DAMO바탕():

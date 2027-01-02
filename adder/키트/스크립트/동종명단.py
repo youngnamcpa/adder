@@ -3,7 +3,7 @@
 
 하는 일(1.4.0)
     1. 국내: C1 이 사업 접점 「유」 로 확인한 회사 가운데 매출이 대상의 5분의 1 ~ 5배(양 끝 포함)인 곳을 가까운 차례로 놓고, 본값 조건을 지난 곳을 「국내최대곳」 까지
-       채운다. 조건에 걸린 회사는 자리를 차지하지 않는다. 띠는 넓히지 않고 해외가 채운다(미국 대상은 띠 없음). 합이 「최소곳」 밑이면 띠를 「최소곳넓힘배」 로 넓힌 C1 핵심
+       채운다. 조건에 걸린 회사는 자리를 차지하지 않는다. 띠는 넓히지 않고 해외가 채운다(미국 대상은 띠 없음). 합이 「최소곳」 밑이면 띠를 「최소곳넓힘배」 로 넓힌 C1 핵심으로 모자란 만큼 보충
     2. 해외: 같은 업종 줄의 미국 상장사. 매출 띠는 국내와 같고, 환율은 평가기준일 매매기준율 하나(`환율_<기준일>.json`), 156주 이상 상장. 가까운 차례로 「해외최대곳」 까지
     3. 사업 판정은 유 · 무 둘이다. 연차보고서의 해당 부문 매출이 절반 이상이면 유(도구가 가른다). 부문 매출을 안 밝히면 사업 설명 첫 단락의 주된 제품으로 정한다. 근거 문장을 남긴다
     4. 뺀 회사도 까닭과 함께 남긴다. 고치기는 사람, 또는 투자자 모드에서 공시 근거를 든 AI 가 한다(`고치기 --출처`). 고침에 출처와 까닭이 남는다
@@ -16,7 +16,7 @@
     python 스크립트/동종명단.py 찾기   --폴더 <평가 폴더>                     # 같은 날 명단이 있으면 _raw/peers/동종명단.json 에 놓는다
     python 스크립트/동종명단.py 후보   --폴더 <평가 폴더> --후보표 후보표_해외보강.json   # 해외 후보를 자르고 판정 틀(_raw/peers/해외후보_판정.json)을 짓는다
     python 스크립트/동종명단.py 확정   --폴더 <평가 폴더> --표 βU_국내.json --표 βU_해외.json [--못잼 코드=까닭] [--해외없이 "까닭"]
-    python 스크립트/동종명단.py 고치기 --폴더 <평가 폴더> --까닭 "…" --출처 "사람답 파일 · 접수번호와 표" [--넣기 키,키] [--빼기 키,키]
+    python 스크립트/동종명단.py 고치기 --폴더 <평가 폴더> --까닭 "…" --출처 "사람답 파일 · 접수번호와 표" --넣기 키,키
 
 종료: 0 썼다 · 1 덜 됐다(더 재거나 판정할 회사를 찍는다 · 찾기는 저장한 명단 없음) · 2 입력 오류 · 3 해외 자료가 없어 멈춤
 """
@@ -64,7 +64,8 @@ def _쓰(p, d):
 def 규칙값():
     s = 본._보강설정()
     return {"국내최대곳": int(s["국내최대곳"]), "해외최대곳": int(s["해외최대곳"]), "동종매출배": float(s["동종매출배"]),
-            "부문매출몫": float(s["주력부문매출몫"]), "최소주": int(본.문턱["최소주"]), "최소곳": int(s["동종최소곳"]), "넓힘배": float(s["최소곳넓힘배"])}
+            "부문매출몫": float(s["주력부문매출몫"]), "최소주": int(본.문턱["최소주"]), "최소곳": int(s["동종최소곳"]), "넓힘배": float(s["최소곳넓힘배"]),
+            "직접경쟁순도": float(s["직접경쟁순도"])}
 
 
 def 열쇠짓기(h):
@@ -285,10 +286,10 @@ def 채우기(차례, 행표, 최대, 규, 판정=None, 못잼=None):
                 뺀.append(dict(줄, 까닭="사업이 다름: %s" % ("%s" % x["근거문장"]).strip()[:200]))
                 continue
             줄["까닭"] = ("%s" % x["근거문장"]).strip()[:200]
-        if (못잼 or {}).get(k):
+        z = 행표.get(k)
+        if z is None and k in (못잼 or {}):
             뺀.append(dict(줄, 까닭="재료를 받지 못함: %s" % 못잼[k]))
             continue
-        z = 행표.get(k)
         if z is None:
             잴.append(줄)
             continue
@@ -335,18 +336,14 @@ def 짓기(h, 판정파일, 표들, 못잼=None, 해외없이=None):
         낸["뺌"] += [dict(x, 자리="해외") for x in 뺀2] + [{"열쇠": x["티커"], "회사명": x.get("회사명"), "로그거리": x.get("로그거리"), "까닭": x.get("까닭") or 해외자름(x, 규), "자리": "해외"}
                                                    for x in (판정파일.get("뺌") or []) + 밖]
     옛든 = 낸["국내"] + 낸["해외"]
-    if not 덜 and len(옛든) < 규["최소곳"]:  # 띠 · 몫 뒤 너무 적으면 C1 핵심 「유」 가운데 「최소곳넓힘배」 로 넓힌 띠 안(거리 모르면 밖)
-        핵 = [dict(x, 열쇠=k) for x in h.get("핵심") or [] if ("%s" % (x.get("사업접점") or "")).strip().startswith("유")
-              and (열["국가"] == "US" or isinstance(x.get("로그거리"), (int, float)) and x["로그거리"] <= math.log(규["넓힘배"] * 규["동종매출배"])) and (k := 읽개.열쇠(x)) and (k.isdigit() or not 해외없이)]
-        든3, 뺀3, 잴3, _ = 채우기(핵, 행표, len(핵), 규, None, 못잼)
+    if not 덜 and len(옛든) < 규["최소곳"]:  # 합이 「최소곳」 밑이면 든 곳은 두고, 아직 없는 C1 핵심 「유」 를 「최소곳넓힘배」 로 넓힌 띠 안에서 가까운 차례로 모자란 만큼 보충
+        있 = {x["열쇠"] for x in 옛든}
+        핵 = [x for x in 국내차례(dict(h, 예비=[], 몫밖_유=[]), dict(규, 동종매출배=규["넓힘배"] * 규["동종매출배"]))[0] if x["유"] and x["열쇠"] not in 있]
+        든3, 뺀3, 잴3, _ = 채우기(핵, 행표, 규["최소곳"] - len(옛든), 규, None, 못잼)
         덜 += ["베타를 더 잰다(C1 핵심): %s" % ", ".join("%s(%s)" % (x["회사명"], x["열쇠"]) for x in 잴3)] if 잴3 else []
-        if 잴3 or len(든3) > len(옛든):
-            해 = [x for x in 든3 if not (x["열쇠"].isdigit() or 열["국가"] == "US")]
-            새 = {x["열쇠"] for x in 든3 + 뺀3}
-            낸.update(국내=[x for x in 든3 if x not in 해], 해외=해, 국내표지="명단이 %d곳 밑이라 C1 핵심을 넓힌 띠로 썼다" % 규["최소곳"],
-                     해외상태="채움" if 해 else 낸["해외상태"].replace("채움", "조건에 맞는 곳 없음"),
-                     뺌=[x for x in 낸["뺌"] if x["열쇠"] not in 새] + [dict(x, 자리="핵심") for x in 뺀3]
-                     + [dict(x, 자리="핵심", 까닭="C1 핵심 넓힌 띠로 바꿈") for x in 옛든 if x["열쇠"] not in 새])
+        새 = {x["열쇠"] for x in 든3 + 뺀3}
+        낸.update(국내=낸["국내"] + 든3, 국내표지="명단이 %d곳 밑이라 C1 핵심을 넓힌 띠로 보충했다" % 규["최소곳"] if 든3 else 낸["국내표지"],
+                 뺌=[x for x in 낸["뺌"] if x["열쇠"] not in 새] + [dict(x, 자리="핵심") for x in 뺀3])
     return (None if 덜 else 낸), 덜, None
 
 
@@ -412,7 +409,6 @@ def main(argv=None):
             s.add_argument("--까닭", required=True)
             s.add_argument("--출처", required=True)
             s.add_argument("--넣기", default="")
-            s.add_argument("--빼기", default="")
     a = ap.parse_args(argv)
     폴더 = a.폴더 or os.environ.get("DCF_RUN_ROOT") or os.path.dirname(여기)
     peers = os.path.join(폴더, "_raw", "peers")
@@ -431,7 +427,7 @@ def main(argv=None):
                 차, 표지, 밖 = 국내차례(h)
                 print("국내 차례(가까운 매출 순): %s%s" % (", ".join("%s(%s)" % (x["회사명"], x["열쇠"]) for x in 차) or "없음", " · " + 표지 if 표지 else ""))
                 if 밖:
-                    print("매출 띠 밖이라 명단에 넣지 않는 국내 회사: %s. 띠를 넓히지 않는다. 해외 후보가 채운다" % ", ".join("%s(%s)" % (x["회사명"], x["열쇠"]) for x in 밖))
+                    print("매출 띠 밖이라 명단에 넣지 않는 국내 회사: %s. 띠를 넓히지 않는다. 해외 후보가 채우고, 합이 최소곳 밑일 때만 C1 핵심으로 보충한다" % ", ".join("%s(%s)" % (x["회사명"], x["열쇠"]) for x in 밖))
                 return 1
             print(놓기(폴더, 옛, 저장=False) + " · %s 에 정한 같은 날의 명단이다. 새로 고르지 않는다" % 옛.get("만든날"))
             print("잴 회사: %s" % ", ".join(x["열쇠"] for x in 옛["국내"] + 옛["해외"]))
@@ -455,22 +451,15 @@ def main(argv=None):
             명 = _읽(os.path.join(peers, 이름))
             if not isinstance(명, dict) or 명.get("열쇠") != 열:
                 raise ValueError("고칠 명단(_raw/peers/%s)이 없다" % 이름)
-            넣, 빼 = ([x.strip().upper() for x in s.split(",") if x.strip()] for s in (a.넣기, a.빼기))
-            있 = {x["열쇠"] for x in 명["국내"] + 명["해외"]}
-            if not 넣 and not 빼 or set(빼) - 있 or set(넣) & 있:
-                raise ValueError("넣기 · 빼기를 확인한다(뺄 회사는 명단에 있고 넣을 회사는 없어야 한다)")
-            있던해외 = bool(명["해외"])
-            for 칸 in ("국내", "해외"):
-                명["뺌"] += [dict(x, 자리=칸, 까닭="뺌: " + a.까닭) for x in 명[칸] if x["열쇠"] in 빼]
-                명[칸] = [x for x in 명[칸] if x["열쇠"] not in 빼]
+            넣 = [x.strip().upper() for x in a.넣기.split(",") if x.strip()]
+            if not 넣 or set(넣) & {x["열쇠"] for x in 명["국내"] + 명["해외"]}:
+                raise ValueError("넣기를 확인한다")
             for k in 넣:
                 명["뺌"] = [x for x in 명["뺌"] if x["열쇠"] != k]
                 명["국내" if k.isdigit() or 열["국가"] == "US" else "해외"].append({"열쇠": k, "회사명": k, "로그거리": None, "까닭": "넣음: " + a.까닭})
-            if 명["해외"]:                                      # 해외 몫이 바뀌면 상태와 표지도 함께 바꾼다
+            if 명["해외"]:
                 명.update({"해외상태": "채움", "해외없음까닭": None})
-            elif 있던해외:
-                명.update({"해외상태": "없음(고침으로 모두 뺌)", "해외없음까닭": "해외 회사를 모두 뺌: " + a.까닭})
-            명.setdefault("고침", []).append({"날짜": time.strftime("%Y-%m-%d"), "넣기": 넣, "빼기": 빼, "까닭": a.까닭, "출처": a.출처})
+            명.setdefault("고침", []).append({"날짜": time.strftime("%Y-%m-%d"), "넣기": 넣, "까닭": a.까닭, "출처": a.출처})
             print(놓기(폴더, 명))
             return 0
         표들 = [_읽(길(p)) for p in a.표]
@@ -480,11 +469,16 @@ def main(argv=None):
             답, 까 = 해외답(폴더)
             if not 답 or 답["고름"] != "국내만":
                 raise ValueError("--해외없이 는 사람이 국내 회사만으로 가라고 답한 뒤에만 쓴다. %s" % (까 or ("마지막 답(%s)은 「고침」 이다" % 답["파일"] if 답 else "사람의 답 파일(_raw/사람답/<날짜>%s)이 없다" % 답꼬리)))
-        못 = dict(x.split("=", 1) for x in a.못잼 if "=" in x)
+        못 = dict(x.split("=", 1) for x in a.못잼 if x.partition("=")[2].strip())
         if 옛:
             (명, 멈), 덜 = 저장본대로(옛, 표들, a.해외없이), []
         else:
             명, 덜, 멈 = 짓기(h, _읽(길(판정이름)), 표들, 못, a.해외없이)
+        if 명:
+            거 = {*h.get("선언", {}).get("경로4", ())} - {x["열쇠"] for x in 명["국내"] + 명["뺌"] if x.get("까닭", 1)}
+            if 거 - 못.keys():
+                raise ValueError("거론 %s 명단 밖(--못잼 코드=까닭)" % sorted(거))
+            명["뺌"] += [{"열쇠": k, "까닭": 못[k], "자리": "국내"} for k in 거]
     except ValueError as e:
         print("입력 오류: %s" % e)
         return 2

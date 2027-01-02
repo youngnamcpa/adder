@@ -6,11 +6,6 @@
 
     python 스크립트/Narrative점검.py <가정.json> --새분기 2026Q3 [--기준일 2026-09-30]   빈 기록(신호마다 한 줄)을 더한다
     python 스크립트/Narrative점검.py <가정.json> [--기록 <Narrative점검.json>]           기록을 검사하고 분기 × 신호 표 · 마지막 판정을 찍는다
-    python 스크립트/Narrative점검.py <가정.json> --새분기 2026Q3 --원문 새.txt --직전 옛.txt   빈 기록에 「바뀐 문장 초안」을 붙인다
-
-**바뀐 문장 초안** — `--원문`(새 분기 보고서 텍스트)과 `--직전`(그 앞 보고서)을 주면 `문장비교.비교()` 로 「사업의 내용」의
-새 · 바뀐 · 빠진 문장을 뽑고, 신호마다 낱말이 겹치는 문장(설정 없이 — 신호 글의 두 글자 이상 낱말 둘 이상, 한 낱말 신호면 그 낱말이 겹치는 문장)을 그 관측의
-`메모` 에 「초안 — …」 으로 적는다. **값 · 판정은 비워 둔다** — 판정은 사람이 한다. 기록에 `초안` 칸(앞 · 뒤 · 요약)이 붙는다.
 
 기록 파일(회차 폴더 — 가정 파일 곁의 `Narrative점검.json`)
   {"형식": "Narrative 점검 1", "회사": "…", "레터": {"평가기준일": "2026-06-30", "가정해시": "…"},
@@ -83,38 +78,6 @@ def 새분기(기록, 가정, 분기, 기준일=None):
     return 기록
 
 
-def _낱말(글):
-    return {w for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", "%s" % 글)}
-
-
-def 초안붙이기(기록, 분기, 새글, 옛글, 앞이름="직전", 뒤이름="새 분기", 최대=3):
-    """그 분기 기록의 관측 메모에 바뀐 문장 초안을 단다(값 · 판정은 비운 채). → 붙인 관측 수."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import 문장비교                                          # noqa: PLC0415
-    r = 문장비교.비교(옛글, 새글, 앞이름=앞이름, 뒤이름=뒤이름)
-    줄 = []                                                  # (종류, 절, 문장, 번호)
-    for 절 in r.get("절") or []:
-        이름 = 절.get("절") or ""
-        for x in 절.get("새") or []:
-            줄.append(("새", 이름, x.get("문장") or "", x.get("번호")))
-        for x in 절.get("바뀜") or []:
-            줄.append(("바뀜", 이름, x.get("뒤") or "", x.get("뒤번호")))
-        for x in 절.get("빠짐") or []:
-            줄.append(("빠짐", 이름, x.get("문장") or "", x.get("번호")))
-    x = next(y for y in 기록["기록"] if y.get("분기") == 분기)
-    붙 = 0
-    for o in x.get("관측") or []:
-        신 = _낱말(o.get("신호"))
-        문턱 = 1 if len(신) <= 1 else 2                       # 한 낱말 신호(「장기공급계약」)는 그 낱말 하나로
-        맞 = [(len(신 & _낱말(문)), 종, 절, 문, 번) for 종, 절, 문, 번 in 줄]
-        맞 = sorted([m for m in 맞 if m[0] >= 문턱], key=lambda m: -m[0])[:최대]
-        if 맞:
-            o["메모"] = "초안 — " + " / ".join("%s 문장(%s · %s번): 「%s」" % (종, 절, 번, 문[:120]) for _n, 종, 절, 문, 번 in 맞)
-            붙 += 1
-    x["초안"] = {"앞": 앞이름, "뒤": 뒤이름, "요약": r.get("요약"), "주의": "값 · 판정은 사람이 적는다 — 이 메모는 문장 비교의 후보다"}
-    return 붙
-
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(allow_abbrev=False, description="분기 Narrative 점검 기록(M9)")
@@ -125,8 +88,6 @@ def main():
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 로 돌려도 키트 스크립트 폴더에서 찾는다
     import 기준일인자 as _날짜인자
     ap.add_argument("--기준일", default=None, type=_날짜인자.인자형("iso"))
-    ap.add_argument("--원문", default=None, help="새 분기 보고서 텍스트 — --새분기 와 함께(바뀐 문장 초안)")
-    ap.add_argument("--직전", default=None, help="그 앞 보고서 텍스트 — --원문 과 함께")
     a = ap.parse_args()
     try:
         가정 = json.load(io.open(a.가정, encoding="utf-8"))
@@ -151,16 +112,8 @@ def main():
         except ValueError as e:
             print("Narrative 점검 — %s" % e)
             return 2
-        붙 = None
-        if a.원문 or a.직전:
-            if not (a.원문 and a.직전 and os.path.isfile(a.원문) and os.path.isfile(a.직전)):
-                print("Narrative 점검 — 초안은 --원문 과 --직전 두 텍스트 파일이 다 있어야 한다")
-                return 2
-            붙 = 초안붙이기(기록, a.새분기, io.open(a.원문, encoding="utf-8").read(), io.open(a.직전, encoding="utf-8").read(),
-                       os.path.basename(a.직전), os.path.basename(a.원문))
         io.open(p, "w", encoding="utf-8", newline="\n").write(json.dumps(기록, ensure_ascii=False, indent=1) + "\n")
-        print("Narrative 점검 — %s 의 빈 기록(신호 %d줄)을 더했다%s → %s"
-              % (a.새분기, len(신호목록(가정)), "" if 붙 is None else " · 바뀐 문장 초안을 관측 %d줄에 붙였다(값 · 판정은 비움)" % 붙, p))
+        print("Narrative 점검 — %s 의 빈 기록(신호 %d줄)을 더했다 → %s" % (a.새분기, len(신호목록(가정)), p))
         return 0
     걸린 = 검사(기록, 가정)
     for x in 걸린:

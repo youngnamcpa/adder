@@ -76,8 +76,8 @@ def _값(R, 줄, 열, 영구):
 
 
 def _펴기(원, 글, 메타):
-    import 레터이야기                                       # noqa: PLC0415
-    return 레터이야기.키풀어글(원, 글, 메타) if isinstance(글, str) and "{" in 글 else (글 or "")
+    import 레터궤적                                       # noqa: PLC0415
+    return 레터궤적.키풀어글(원, 글, 메타) if isinstance(글, str) and "{" in 글 else (글 or "")
 
 
 # 쉬운 말 — 16번 칸에 적는 세 물음 판정(가정 파일 값은 영문 그대로 둔다)
@@ -86,7 +86,7 @@ _판정말 = {"Possible": "있을 수 있음", "Plausible": "그럴듯함", "Pro
 
 def 내용(가정):
     계산 = importlib.import_module("엔진.계산")
-    import 레터이야기                                       # noqa: PLC0415
+    import 레터궤적                                       # noqa: PLC0415
     적용 = (가정.get("스위치") or {}).get("적용시나리오") or "기준"
     R = {s: 계산.계산(가정, s) for s in 시나리오들}
     원 = {"가정": 가정, "R": R, "민": None, "_대안": {}, "가성": None, "지난": None}
@@ -123,7 +123,7 @@ def 내용(가정):
     for 줄, 절들 in _절줄.items():
         for k, v in 연결.items():
             문 = v if isinstance(v, str) else (v or {}).get("문장")
-            절 = 레터이야기.절가정("%s" % k)
+            절 = 레터궤적.절가정("%s" % k)
             if 줄 == 23 and "%s" % k not in ("213",) and 절 != "비용":
                 continue
             if 줄 == 27 and "%s" % k != "219":

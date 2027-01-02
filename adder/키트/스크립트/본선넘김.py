@@ -49,6 +49,7 @@
 """
 from __future__ import annotations
 
+import importlib
 import argparse
 import copy
 import datetime
@@ -804,7 +805,7 @@ def 칸값(가정, 칸):
 
 
 def 값찍기(가정):
-    """「반영」 줄의 칸마다 지금 값을 찍는다. 컴파일이 규칙(누적 폭 · 목표 이익률) 앞에 부른다."""
+    """「반영」 줄의 칸마다 지금 값을 찍는다. 컴파일이 규칙(목표 이익률) 앞에 부른다."""
     for x in 조정줄들(가정):
         if x.get("처분") == "반영":
             for k in _넣은칸들(x):
@@ -841,12 +842,12 @@ def 예외꼴(v):
         elif not (isinstance(x.get("열"), list) and x["열"] and all(isinstance(c, str) for c in x["열"])):
             틀.append("동인가정.누적폭예외.%s.열: 좁히지 않을 열의 목록이 없습니다(예 [\"FY2027E\"])" % s)
         elif len(("%s" % (x.get("까닭") or "")).strip()) < 20:
-            틀.append("동인가정.누적폭예외.%s.까닭: 회사 이력 폭으로 좁히지 않는 까닭이 없거나 짧습니다(20자 이상)" % s)
+            틀.append("동인가정.누적폭예외.%s.까닭: 결합 분위로 좁히지 않는 까닭이 없거나 짧습니다(20자 이상)" % s)
     return 틀
 
 
 def 안좁힐열(가정, 줄):
-    """매출 폭 규칙(누적 폭 · 결합 분위)이 매출 축 줄을 좁히지 않을 열 {시나리오: {열: 까닭}}. 회사 전망을 넣은 칸과 `관측.누적폭예외` 다."""
+    """결합 분위가 매출 축 줄을 좁히지 않을 열 {시나리오: {열: 까닭}}. 회사 전망을 넣은 칸과 `관측.누적폭예외` 다."""
     낸 = {s: {} for s in 시나리오셋}
     for s, x in ((가정.get("관측") or {}).get("누적폭예외") or {}).items():
         낸[s].update({c: x["까닭"] for c in x["열"]})
@@ -971,12 +972,12 @@ def 시산값(가정, x):
             raise ValueError("시산 키는 「위:번호」 · 「반:번호」 꼴이다(%s)" % 시)
         import 레터                                          # noqa: PLC0415
         try:
-            v = _수((레터.위험주당 if m.group(1) == "위" else 레터.반대주당)(가정, int(m.group(2)), {}))
+            v = _수((importlib.import_module("레터궤적").위험주당 if m.group(1) == "위" else importlib.import_module("레터궤적").반대주당)(가정, int(m.group(2)), {}))
         except IndexError:
             raise ValueError("%s 줄이 가정에 없다" % 시) from None
     elif isinstance(시, dict):
         import 레터                                          # noqa: PLC0415
-        v = _수(레터.위험주당({**가정, "관측": {**(가정.get("관측") or {}), "위험": [시]}}, 0, {}))
+        v = _수(importlib.import_module("레터궤적").위험주당({**가정, "관측": {**(가정.get("관측") or {}), "위험": [시]}}, 0, {}))
     else:
         raise ValueError("시산이 없다")
     if v is None:
@@ -990,11 +991,11 @@ def 바꿈읽기글(x):
     낸 = []
     for b in (x.get("바꿈") if isinstance(x.get("바꿈"), list) else [x]) if isinstance(x, dict) else []:
         try:
-            v = float(b["값"]) if isinstance(b, dict) and b.get("방식") == "배율" else None      # 셈(`레터.반대바꿈`)과 같은 읽기
+            v = float(b["값"]) if isinstance(b, dict) and b.get("방식") == "배율" else None      # 셈(`importlib.import_module("레터궤적").반대바꿈`)과 같은 읽기
         except (KeyError, TypeError, ValueError):
             v = None
         if v is not None and v > 0:
-            읽 = 레터.바꿈배율("배율", v)[1]
+            읽 = importlib.import_module("레터궤적").바꿈배율("배율", v)[1]
             낸.append(("%s번 배율 %g: 지금 값의 %g배로 셈했다" % (b.get("가정"), v, 1 + 읽), 읽 == v))
     return 낸
 
@@ -1004,15 +1005,6 @@ def 중립매출전망(x, 조정, 표):
     닫 = {b for y in 조정 if y is not x and y.get("처분") == "반영" for b in y.get("전망") or []}
     return [r for b, r in 표.items() if r["갈래"] == "매출" and r.get("금액") and re.search(r"매출|revenue|sales", r["글"], re.I) and b not in 닫]
 
-
-def _원금액(전망행들, 가정):
-    """처분 줄이 묶은 금액. 돌려줌: (아래, 위) · 가정의 금액 단위. 통화가 다르거나 금액이 없으면 None.
-    여러 전망이 한 사업의 같은 돈일 수 있어 가장 큰 한 건과 모두 더한 값 사이면 맞는 것으로 본다."""
-    메 = 가정.get("메타") or {}
-    통 = ("%s" % (메.get("표시통화") or "KRW")).upper()
-    배 = _수(메.get("환산배율")) or 1.0
-    값 = [r["금액"]["값"] / 배 for r in 전망행들 if r.get("금액") and r["금액"]["통화"] == 통]
-    return (max(값), sum(값)) if 값 else None
 
 
 # ── 명령 ──────────────────────────────────────────────────────────────

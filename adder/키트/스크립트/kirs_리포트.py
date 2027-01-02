@@ -57,7 +57,7 @@ from 종료코드 import 통과, 발견, 입력오류  # noqa: E402
 기본쪽상한 = 5
 기본간격 = 1.5
 기본재시도 = 3
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+UA = {"User-Agent": "DCF-research",
       "Accept-Language": "ko-KR,ko;q=0.9"}
 쓰는법 = ("모델의 축 · 사업 구조 · 원 출처가 달린 산업 자료 · 리스크 요인은 가져오고, 보고서가 낸 추정치 · 목표가 · 적정가치는 가져오지 않는다. "
        "회사가 공시하지 않는 과거 칸도 추정치로 본다. 기준일 앞 보고서만 근거 — 뒤 보고서는 `기준일뒤: true`.")

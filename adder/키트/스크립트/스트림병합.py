@@ -939,12 +939,11 @@ _내림말 = ("감소", "하락", "축소", "역성장", "decline", "decrease", 
 
 def 밴드범위(표현들, 사전=None):
     """회사 · 애널리스트가 밴드로만 준 변동률(`근거범위_밴드` — 「+MSD」 · 「HSD 하락」 · 「소폭 증가」 · 「10% 중반」)을 밴드사전(키트 정본 ·
-    `표현실현.밴드`)으로 숫자 범위로 잇는다(전자부품 제조사 시범 — 밴드뿐이라 근거범위가 비어 병합이 경보만 냈다).
+    `밴드`)으로 숫자 범위로 잇는다(전자부품 제조사 시범 — 밴드뿐이라 근거범위가 비어 병합이 경보만 냈다).
     → ({"최저", "최고", "단위", "출처", "딱지"}, 못 옮긴 표현[]) · 하나도 못 옮기면 (None, 못 옮긴 표현[]). 방향은 표현의 부호 · 낱말이 정한다(없으면 오름)."""
     import re as _re
     try:
-        import 표현실현 as _P                               # noqa: PLC0415
-        사전 = 사전 or _P.사전읽기()
+        사전 = 사전 or 사전읽기()
     except Exception:                                       # noqa: BLE001
         return None, list(표현들 or [])
     값, 못 = [], []
@@ -978,7 +977,7 @@ def 밴드범위(표현들, 사전=None):
             핵 = 핵.replace(w, " ").replace(w.capitalize(), " ")
         핵 = 핵.strip()
         핵 = 밴드별칭.get(_re.sub(r"[^a-z]", "", 핵.lower()), 핵)
-        b = _P.밴드(핵, 사전)
+        b = 밴드(핵, 사전)
         if not (isinstance(b, tuple) and all(isinstance(x, (int, float)) and x != float("inf") for x in b)):
             못.append(원)
             continue
@@ -1199,6 +1198,71 @@ def main():
         열화.append("심화_큐 부분 %d줄" % 셈["부분"])
     if 열화:
         print("  덜 모은 갈래 : %s — 사유는 갈래 산출의 「사유」 · 「조사_공백」" % " · ".join(열화))
+
+
+
+
+여기 = os.path.dirname(os.path.abspath(__file__))
+
+
+INF = float("inf")
+
+
+사전경로 = os.path.join(여기, "밴드사전.json")
+
+
+def 키꼴(표현):
+    return re.sub(r"[\s\-·]", "", (표현 or "").strip()).lower()
+
+
+def 사전읽기(경로=None):
+    return json.load(io.open(경로 or 사전경로, encoding="utf-8"))
+
+
+_없음 = "사전없음"
+
+
+def 밴드(표현, 사전):
+    """(하한, 상한) 절댓값 %. 상한 없음 = INF. 크기 없음 = None. 사전에 없으면 「사전없음」."""
+    k = 키꼴(표현)
+    고 = {키꼴(a): b for a, b in (사전.get("고정") or {}).items()}
+    if k in 고:
+        v = 고[k]
+        return None if v is None else (float(v[0]), float(v[1]))
+    자, 십, 약 = 사전["자릿수칸"], 사전["십단위칸"], float(사전.get("약폭", 1))
+    m = re.fullmatch(r"한자릿수(초중반|중후반|초반|중반|후반)", k)
+    if m:
+        a, b = 자[m.group(1)]
+        return (float(a), float(b))
+    m = re.fullmatch(r"약?(\d+)0%(초중반|중후반|초반|중반|후반)", k)
+    if m:
+        n = int(m.group(1)) * 10
+        a, b = 십[m.group(2)]
+        return (float(n + a), float(n + b))
+    m = re.fullmatch(r"약?(\d+(?:\.\d+)?)%이상", k) or re.fullmatch(r"over(\d+(?:\.\d+)?)%", k)
+    if m:
+        return (float(m.group(1)), INF)
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)%미만", k)
+    if m:
+        return (0.0, float(m.group(1)))
+    m = re.fullmatch(r"약?(\d+(?:\.\d+)?)%(?:수준|가량|내외|안팎)?", k) or re.fullmatch(r"around(\d+(?:\.\d+)?)%", k)
+    if m:
+        n = float(m.group(1))
+        return (n - 약, n + 약)
+    m = re.fullmatch(r"(low|mid|high|lowmid|midhigh)single%?", k)
+    if m:
+        a, b = 사전["영문_single"][m.group(1)]
+        return (float(a), float(b))
+    m = re.fullmatch(r"(low|mid|high|lowmid|midhigh)teens?%?", k)
+    if m:
+        a, b = 사전["영문_teen"][m.group(1)]
+        return (float(a), float(b))
+    m = re.fullmatch(r"(low|mid|high|lowmid|midhigh)(\d+)0s?%", k)
+    if m:
+        n = int(m.group(2)) * 10
+        a, b = 사전["영문_십단위"][m.group(1)]
+        return (float(n + a), float(n + b))
+    return _없음
 
 
 if __name__ == "__main__":

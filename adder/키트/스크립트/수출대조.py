@@ -302,12 +302,11 @@ def 이름점수(이름, 낱):
 
 def _관세(구, 위, hs, 해="2024"):
     import requests                                          # noqa: PLC0415
-    import 관세청수출입 as K                                 # noqa: PLC0415
     p = {"tradeKind": "ETS_MNK_1020000A", "priodKind": "YEAR", "priodFr": 해, "priodTo": 해, "statsBase": "acptDd", "ttwgTpcd": "1000",
          "showPagingLine": "3000", "sortColumn": "", "sortOrder": "", "hsSgnGrpCol": 구, "hsSgnWhrCol": 위, "hsSgn": hs}
     for i in range(3):
         try:
-            r = requests.post(K.주소, headers=K.머리H, data=p, timeout=180)
+            r = requests.post(주소, headers=머리H, data=p, timeout=180)
             j = r.json()
             if isinstance(j.get("items"), list):
                 return j["items"]
@@ -558,7 +557,6 @@ def 돌리기(설정, 작업, 고유, 기준일, 재무기준일, 가정=None, �
     if not 매출:
         낸["후보"] = 후
         return 생략("평가기준일 이하에 공시된 분기 매출이 없다")
-    import 관세청수출입 as K                                 # noqa: PLC0415
     월 = {}
     for 자 in sorted({len(c["hs"]) for c in 후}):
         묶 = [c["hs"] for c in 후 if len(c["hs"]) == 자]
@@ -569,12 +567,12 @@ def 돌리기(설정, 작업, 고유, 기준일, 재무기준일, 가정=None, �
             if items is None:
                 if 오프라인:
                     continue
-                items = K.받기(조, 부터, 까지)
+                items = 받기(조, 부터, 까지)
                 if items is None:
                     낸["신호"].append({"출처": "수출대조", "종류": "수출 못 받음", "글": "HS %s 응답을 못 받았다" % 조, "등급": "참고"})
                     continue
                 _쓰기(p, items)
-            for hs, d in K.품목묶기(items).items():
+            for hs, d in 품목묶기(items).items():
                 월[hs] = {m["연월"].replace(".", "-"): m["금액_천달러"] for m in d["월"]}
     목표들 = []
     F = datetime.date.fromisoformat("%s" % 재무기준일)
@@ -706,6 +704,81 @@ def main(argv=None):
         print("  [%s] %s" % (s["등급"], s["글"]))
     print("  낸 곳 %s" % p)
     return 통과
+
+
+
+
+주소 = "https://tradedata.go.kr/cts/hmpg/retrieveTrade.do"
+
+
+머리H = {"User-Agent": "DCF-research", "Referer": "https://tradedata.go.kr/cts/index.do",
+       "X-Requested-With": "XMLHttpRequest", "isAjax": "true", "Accept": "application/json, text/javascript, */*; q=0.01"}
+
+
+def _관수(s):
+    s = ("%s" % (s or "")).strip().replace(",", "")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def hs단위(hs):
+    n = len(hs)
+    return {2: "HS2_SGN", 4: "HS4_SGN", 6: "HS6_SGN", 10: "HS10_SGN"}.get(n)
+
+
+def _한번(hs목록, 부터, 까지, 통계기준, 단위):
+    import requests                                      # noqa: PLC0415
+    p = {"tradeKind": "ETS_MNK_1020000A", "priodKind": "MON", "priodFr": 부터.replace("-", ""), "priodTo": 까지.replace("-", ""), "statsBase": 통계기준,
+         "ttwgTpcd": "1000", "showPagingLine": "100", "sortColumn": "", "sortOrder": "", "hsSgnGrpCol": 단위, "hsSgnWhrCol": 단위, "hsSgn": ",".join(hs목록)}
+    for i in range(3):
+        try:
+            r = requests.post(주소, headers=머리H, data=p, timeout=120)
+            if r.status_code == 200:
+                j = r.json()
+                if isinstance(j.get("items"), list) and not j.get("error"):
+                    return j["items"]
+        except Exception:                                # noqa: BLE001
+            pass
+        time.sleep(2.0 * (i + 1))
+    return None
+
+
+def 받기(hs목록, 부터, 까지, 통계기준="acptDd"):
+    """월별 · 톤 · 품목 여럿 → 응답 items(총계 줄 포함). 세션 · 키 없음. **한 해씩 받는다** — 화면 응답이 목록 개수(최대 100줄)에 잘린다
+    해마다 품목 수 × 12 ≤ 100 이면 안전하다(품목 8개까지)."""
+    단위 = {hs단위(h) for h in hs목록}
+    if None in 단위 or len(단위) != 1:
+        raise ValueError("HS 는 2 · 4 · 6 · 10자리이고 한 번에 같은 자릿수만 — %s" % hs목록)
+    단 = 단위.pop()
+    y0, y1 = int(부터[:4]), int(까지[:4])
+    items = []
+    for y in range(y0, y1 + 1):
+        a = "%d%s" % (y, 부터[5:7] if y == y0 else "01")
+        b = "%d%s" % (y, 까지[5:7] if y == y1 else "12")
+        r = _한번(hs목록, a, b, 통계기준, 단)
+        if r is None:
+            return None
+        items += [x for x in r if ("%s" % (x.get("priodTitle") or "")).strip() != "총계"]
+        time.sleep(0.4)
+    return items
+
+
+def 품목묶기(items):
+    """응답 items → {hs: {품목명, 월: [{연월 · 금액 · 중량 · 단가}]}} (총계 줄 제외 · 금액 천 달러 · 중량 톤 · 단가 달러/kg = 천달러 ÷ 톤)."""
+    낸 = {}
+    for x in items:
+        hs = ("%s" % (x.get("hsSgn") or "")).strip()
+        t = ("%s" % (x.get("priodTitle") or "")).strip()
+        if not hs or not re.match(r"^\d{4}(\.\d{2})?$", t):
+            continue
+        금, 중 = _관수(x.get("expUsdAmt")), _관수(x.get("expTtwg"))
+        d = 낸.setdefault(hs, {"hs": hs, "품목명": (x.get("korePrlstNm") or "").strip(), "월": []})
+        d["월"].append({"연월": t, "금액_천달러": 금, "중량_톤": 중, "단가_달러kg": (금 / 중) if (금 is not None and 중) else None})
+    for d in 낸.values():
+        d["월"].sort(key=lambda m: m["연월"])
+    return 낸
 
 
 if __name__ == "__main__":

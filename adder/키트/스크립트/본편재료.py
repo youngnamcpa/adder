@@ -5,8 +5,8 @@
 
   재무    지난 세 회계연도와 재무기준일 누계의 영업이익 · 순이익 · 영업활동 현금흐름 · 배당 지급액 · 자기자본이익률, 영업이익에서 순이익까지의 항목별 증감
           (국내 `dart_앵커시계열.json` · `dart_재무_<연결|별도>_<해>_<보고서>.json`, 미국 `companyfacts.json`)
-  이익률  회계연도마다의 영업이익률(`갭해석.과거해` · 회계연도만. 분기 · 반기 누계는 넣지 않는다)
-  주가    분기 끝 종가와 평가기준일 종가(`주가점검` 이 읽는 시세 파일)
+  이익률  회계연도마다의 영업이익률 · 매출(`갭해석.과거해` · 회계연도만. 분기 · 반기 누계는 넣지 않는다)
+  주가    분기 끝 종가와 평가기준일 종가(레터_주가.csv · 시세 파일)
 
 금액은 가정 파일의 금액 단위(메타.환산배율)로 옮긴다. 레터는 장부 키 「파일:본편재료:…」 로 읽고 게이트가 파일 해시를 맞댄다."""
 from __future__ import annotations
@@ -24,6 +24,7 @@ import sys
 여기 = os.path.dirname(os.path.abspath(__file__))
 if 여기 not in sys.path:
     sys.path.insert(0, 여기)
+import 기준일 as _기  # noqa: E402
 
 형식 = "본편재료/1"
 파일이름 = "본편재료.json"
@@ -211,14 +212,55 @@ def 재무짓기(raw, 관할, F, 결산월, 배율):
 
 # ══════════════════════════════════════════════════════════ 주가
 
+def _시세수(x):
+    try:
+        return None if x is None or isinstance(x, bool) else float(x.replace(",", "").strip() if isinstance(x, str) else x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _줄읽기(p):
+    """시세 파일 하나를 [(날짜, 종가)] 로. 주봉 `wk_` 는 날짜가 그 주의 월요일이고 값은 금요일 종가라 나흘 뒤로 읽는다(평가기준일 뒤 값이 섞이지 않게)."""
+    if p.endswith(".csv"):
+        import 레터궤적 as _궤                                # noqa: PLC0415  「#」 주석 · date,close
+        try:
+            원 = (_궤.읽기(p) or {}).get("줄") or []
+        except Exception:                                    # noqa: BLE001
+            원 = []
+    else:
+        원 = json.load(io.open(p, encoding="utf-8"))
+    민 = datetime.timedelta(days=4 if os.path.basename(p).startswith("wk_") else 0)
+    낸 = []
+    for x in 원 if isinstance(원, list) else []:
+        if isinstance(x, (list, tuple)) and len(x) >= 2:
+            t, v = ("%s" % x[0]).replace("-", "")[:8], _시세수(x[1])
+            if len(t) == 8 and t.isdigit() and v and v > 0:
+                낸.append((datetime.date(int(t[:4]), int(t[4:6]), int(t[6:8])) + 민, v))
+    return sorted(낸)
+
+
+def 시세파일들(회차, 종목):
+    """그 종목의 시세 파일 차례: 레터 주가 파일은 대상 회사 것이라 부르는 쪽이 더한다. 일봉 먼저, 주봉 다음."""
+    낸 = []
+    for 틀 in ("sise_%s_day_*.json", "day_%s_*.json", "sise_%s_week_*.json", "wk_%s.json", "wk_%s_*.json"):
+        for 폴더 in _기.종가폴더:
+            낸 += sorted(glob.glob(os.path.join(회차, *(폴더 + (틀 % glob.escape(종목),)))))
+    return 낸
+
+
+def _그날(줄, 날):
+    """날 이하 마지막 거래일. 그 날이 `기준일.종가허용일` 넘게 앞이면 None(비슷한 값으로 메우지 않는다)."""
+    앞 = [x for x in 줄 if x[0] <= 날]
+    return 앞[-1] if 앞 and (날 - 앞[-1][0]).days <= _기.종가허용일 else None
+
+
 def 주가짓기(회차, 종목, T):
     """분기 끝(그날이나 그 앞 거래일) 종가 `주가분기수` 개와 평가기준일 종가 [{"날", "이름", "값"}]. 한 파일 안의 값만 쓴다(수정주가 기준을 섞지 않는다)."""
-    import 주가점검 as _점                                    # noqa: PLC0415
     가장 = []
-    파일들 = ([os.path.join(회차, "레터_주가.csv")] if os.path.exists(os.path.join(회차, "레터_주가.csv")) else []) + _점.시세파일들(회차, 종목 or "")
+    파일들 = ([os.path.join(회차, "레터_주가.csv")] if os.path.exists(os.path.join(회차, "레터_주가.csv")) else []) + 시세파일들(회차, 종목 or "")
     for p in 파일들:
-        줄 = _점._줄읽기(p)
-        끝 = _점._그날(줄, T)
+        줄 = _줄읽기(p)
+        끝 = _그날(줄, T)
         if not 끝:
             continue
         낸 = [{"날": 끝[0].isoformat(), "이름": "%d년 %d월 %d일" % (끝[0].year, 끝[0].month, 끝[0].day), "값": 끝[1]}]
@@ -226,7 +268,7 @@ def 주가짓기(회차, 종목, T):
         if q >= T:
             q = _달더(q, -3)
         while len(낸) <= 주가분기수:
-            x = _점._그날(줄, q)
+            x = _그날(줄, q)
             if not x:
                 break
             낸.append({"날": x[0].isoformat(), "이름": "%d년 %d월 말" % (q.year, q.month), "값": x[1]})
@@ -241,7 +283,6 @@ def 주가짓기(회차, 종목, T):
 def 짓기(가정, 가정경로):
     import dcf엔진                                            # noqa: PLC0415
     import 갭해석 as _갭                                      # noqa: PLC0415
-    import 기준일 as _기                                      # noqa: PLC0415
     import 신호파일                                           # noqa: PLC0415
     회차 = os.path.dirname(os.path.abspath(가정경로))
     raw = os.path.join(회차, "_raw")
@@ -267,7 +308,7 @@ def 짓기(가정, 가정경로):
         p = _갭.과거해(가정, R, 회차)
         해 = {y: x for y, x in p["해"].items() if x[0] and x[0] > 0 and x[1] is not None}
         ys = sorted(해)[-10:]
-        return {"해": ys, "값": [해[y][1] / 해[y][0] for y in ys], "출처": p["출처"]} if len(ys) >= 3 else None
+        return {"해": ys, "값": [해[y][1] / 해[y][0] for y in ys], "매출": [해[y][0] for y in ys], "출처": p["출처"]} if len(ys) >= 3 else None
     칸("재무", lambda: 재무짓기(raw, 관, F, 결, float(메.get("환산배율") or 1)), "받아 둔 공시 재무제표가 없습니다")
     칸("이익률", 이익률, "회계연도 실적이 세 해에 못 미칩니다")
     칸("주가", lambda: 주가짓기(회차, 메.get("종목코드"), T), "받아 둔 시세가 없습니다")

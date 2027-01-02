@@ -92,10 +92,10 @@ def _βU근거글(가정):
 def _βU재료값들(d):
     """βU 재료 산출이 내는 대표 값들(기본값 · 축소 사후 · 핵심 본값의 개별 평균) — 채택 βU 와 견줄 값."""
     bv = (d or {}).get("본값") or {}
-    낸, 본b = [], (bv.get("핵심") or {}).get("본값") or {}           # 옛 회차 산출은 키가 (b)개별중앙값_기본
+    낸, 본b = [], (bv.get("핵심") or {}).get("본값") or {}           # 옛 회차 산출의 기본값 키는 (b)개별평균_기본 · (b)개별중앙값_기본
     for v in ((bv.get("기본값") or {}).get("값"), ((bv.get("축소") or {}).get("사후") or {}).get("값") if isinstance((bv.get("축소") or {}).get("사후"), dict)
               else (bv.get("축소") or {}).get("사후"),
-              본b.get("(b)개별평균_기본", 본b.get("(b)개별중앙값_기본")), ((bv.get("핵심") or {}).get("기본값") or {}).get("값")):
+              본b.get("(a)평균합산"), 본b.get("(b)개별평균_기본", 본b.get("(b)개별중앙값_기본")), ((bv.get("핵심") or {}).get("기본값") or {}).get("값")):
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             낸.append(float(v))
     return 낸

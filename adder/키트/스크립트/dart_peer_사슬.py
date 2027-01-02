@@ -65,7 +65,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.environ.get("DCF_RUN_ROOT") or os.path.dirname(여기)
 PEER = os.path.join(ROOT, "_raw", "peers")      # 폴더는 main 에서 본체 판정 뒤에 만든다
 SISE = "https://api.finance.naver.com/siseJson.naver"
-HF = {"User-Agent": "Mozilla/5.0"}
+HF = {"User-Agent": "DCF-research"}
 
 
 _전용키 = ("운영동종전용", "운영동종_전용", "운영 동종 전용", "운영전용")

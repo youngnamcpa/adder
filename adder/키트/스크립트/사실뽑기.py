@@ -78,7 +78,7 @@ class 원문하나:
     """벗긴 공시 원문 하나. 줄과, 줄마다 적힌 수를 크기 차례로 든다."""
 
     def __init__(self, p, 상대):
-        import 조항추출 as _조항                                # noqa: PLC0415
+        import 공시절 as _조항                                # noqa: PLC0415
         self.상대, self.해시 = 상대, "sha256:" + _쌓._해시(p)
         self.줄 = _조항.원문글(p).split("\n")
         self.맨줄 = [_맨(x) for x in self.줄]

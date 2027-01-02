@@ -1,6 +1,6 @@
 ---
 name: letter-edit
-description: ADDER 평가의 L2 갈래. 레터를 처음부터 끝까지 읽고 어색한 문장과 끊긴 이음새를 표시한다. 원고를 쓴 갈래와 다른 호출이다. ADDER 키트를 편 평가 폴더에서 본선이 순서에 따라 부를 때만 쓴다
+description: ADDER 평가의 L2 갈래. 게이트를 지난 레터를 처음부터 끝까지 읽고 어색한 원고 문장을 원고 묶음에서 고친다. 원고를 쓴 갈래와 다른 호출이다. ADDER 키트를 편 평가 폴더에서 본선이 순서에 따라 부를 때만 쓴다
 tools: Read, Write, Edit, Bash, Grep, Glob
 omitClaudeMd: true
 ---

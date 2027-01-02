@@ -1,49 +1,20 @@
 # -*- coding: utf-8 -*-
-"""DART 상장사 재무 일괄 조회 — 유사기업 후보를 좁히는 1차 재료.
+"""DART 상장사 재무 일괄 조회(싼 층). 유사기업 후보를 좁히는 1차 재료.
 
-**한 곳씩 부르지 않는다.** 전자공시시스템은 회사를 100곳씩 묶어 받는 창구를
-따로 열어 두었고, 이 스크립트가 그 창구를 쓴다.
+fnlttMultiAcnt(주요계정)를 100곳씩 묶어 받는다(corp_code 쉼표 100곳, bsns_year, reprt_code 11011 · 11012 · 11013 · 11014, fs_div CFS · OFS).
+한 곳씩이면 약 2,500호출이라 끊긴다. 묶으면 26호출.
+주요계정에 매출이 없는 비금융사는 전체 재무제표의 기존 매출 이름 · 표준 코드로 한 곳에 한 번 메운다(`매출보충`). 못 찾으면 빈 칸이다.
 
-    GET https://opendart.fss.or.kr/api/fnlttMultiAcnt.json
-        corp_code   쉼표로 이어 붙인 고유번호. **한 번에 100곳까지**
-        bsns_year   사업연도
-        reprt_code  11011 사업보고서 / 11012 반기 / 11013 1분기 / 11014 3분기
-        fs_div      CFS 연결 / OFS 별도
+기본은 전수다. corpCode.xml 에는 폐지 회사도 종목코드를 단 채 남지만, `modify_date`(정보 갱신일)로 거르면
+대상회사와 핵심 표본이 사라졌다. 거르려면 `--since` 와 `--대상` 을 함께 준다.
 
-    한 곳씩 부르면 상장사 전체가 약 2,500호출이라 중간에 연결이 끊긴다.
-    100곳씩 묶으면 26호출이고 30초면 끝난다.
-
-**종목코드가 있다고 상장사가 아니다.** `corpCode.xml`에는 상장이 폐지된 회사도
-종목코드를 단 채로 남아 있다. 3,986건 중 약 1,400건이 그렇고, 그 회사들은
-조회해도 데이터가 없다.
-
-    **그렇다고 `modify_date` 로 거르지는 않는다 — 기본은 전수다.**
-    `modify_date` 는 상장 상태가 아니라 정보 갱신일이다. 2년 필터를 걸었더니
-    **대상회사 자신과 실제 핵심 표본 둘이 사라졌다.**
-    대상회사가 자기 유사기업 표에서 빠지면 규모대의 기준값 자체가 안 나오는데
-    표는 멀쩡해 보인다. 600곳을 더 받아도 100곳씩 묶으므로 **호출 6회 차이**다.
-    거르고 싶으면 `--since` 를 명시적으로 주고, 그때는 `--대상` 도 같이 준다.
-
-주요계정은 열넷뿐이다(매출액·영업이익·자산총계 등). **차입금 명세나 주식수는
-여기 없다.** 그것들은 후보를 좁힌 뒤 그 회사들만 따로 받는다 —
-**싼 조회로 전수, 비싼 조회는 좁힌 뒤.** 이 스크립트가 **싼 층**이다.
-
-    싼 층    이 스크립트 — 주요계정 일괄            후보 전원       26호출 1분
-    중간 층  주식수·자기주식·기업개황·종가 1점       1차 컷 통과분   20곳 안팎
-    비싼 층  3년 주간 시세·베타 회귀·잔차상관        핵심 표본+예비  7~12곳
-
-**이 산출로 1차 컷을 건다.** 여기서 나온 매출·자산 규모대와 사업 단계로 후보를
-줄이고, 시가총액이 필요한 2차 컷은 중간 층을 받은 뒤에 건다. **후보 전원에
-비싼 층을 돌리지 않는다** — 유사기업 재료 수집이 매 회차 최장 작업이고 멈춤이
-그 완료를 기다린다.
+층: 싼 층(이 스크립트, 후보 전원) · 중간 층(주식수 · 종가, 1차 컷 통과분) · 비싼 층(주간 시세 · 베타, 핵심+예비).
+차입금 명세 · 주식수는 여기 없다. 좁힌 뒤 따로 받는다. 비싼 층을 후보 전원에 돌리지 않는다.
 
 인증키는 환경변수 `OPENDART_API_KEY`에서 읽고 화면에 출력하지 않는다.
 
 사용법
-    python dart_peer_screen.py                          # 상장사 전체, 직전 사업연도
-    python dart_peer_screen.py --year 2025
-    python dart_peer_screen.py --year 2025 --half       # 반기보고서
-    python dart_peer_screen.py --codes <고유번호>   # 후보만 다시
+    python dart_peer_screen.py [--year 2025] [--half] [--codes <고유번호>]
 """
 from __future__ import annotations
 
@@ -189,25 +160,9 @@ def _num(s):
 
 
 def pick(items, want_cfs: bool = True, reprt: str = "11011"):
-    """주요계정 목록에서 쓸 계정만 골라낸다. 못 찾으면 비운다 — 채우지 않는다.
-
-    걸리는 자리가 셋이다.
-
-    **영. `--half` 로 받으면 손익이 3개월이다. 누계가 아니다.**
-    반기·분기 보고서에서 `thstrm_amount` 는 그 분기 3개월치이고 누계는
-    `thstrm_add_amount` 에 있다.
-    매출을 규모대 컷의 잣대로 쓰는데 어떤 해는 연간, 어떤 해는 3개월이면
-    **규모대가 통째로 어긋난다.** 반기·분기면 누계 칸을 쓴다.
-
-    하나, **`fs_div=CFS` 로 받아도 별도재무제표 행이 섞여 온다.** 회신의 `fs_nm` 이
-    「연결재무제표」인지 「재무제표」인지를 보고 골라야 한다. 그냥 첫 행을 집으면
-    어떤 회사는 연결, 어떤 회사는 별도가 들어가 표가 조용히 섞인다.
-
-    둘, **표시통화가 회사마다 다르다.** `currency` 가 KRW 가 아닌 회사가 있다
-    (USD 로 공시하는 회사도 있다). 금액을 그대로 나란히 놓으면 자릿수가 어긋난다.
-    **여기서 환산하지 않고 통화를 그대로 실어 보낸다** — 환산에는 적용 환율과
-    기준일이 붙어야 하고, 그것은 이 스크립트가 정할 일이 아니다.
-    """
+    """주요계정에서 쓸 계정만 고른다. 못 찾으면 비운다.
+    반기 · 분기 손익은 누계 칸(thstrm_add_amount). CFS 로 받아도 별도 행이 섞이므로 fs_nm 으로 고른다.
+    표시통화는 환산하지 않고 그대로 싣는다(환율과 기준일은 이 스크립트가 정하지 않는다)."""
     fs_want = "연결재무제표" if want_cfs else "재무제표"
     rows = [it for it in items if (it.get("fs_nm") or "").strip() == fs_want] or items
     누계쓴다 = reprt in ("11012", "11013", "11014")
@@ -231,6 +186,35 @@ def pick(items, want_cfs: bool = True, reprt: str = "11011"):
     return row
 
 
+def 매출보충(code, year, reprt, items, cfs=True):
+    """주요계정에 매출이 없는 비금융사 한 곳: 전체 재무제표(fnlttSinglAcntAll)의 기존 매출 이름 · 표준 코드(`앵커읽기.매출한해`)로 읽는다. 없거나 실패하면 None."""
+    import json
+    import 앵커읽기 as 앵
+    if 앵.이름값(items, 앵.금융매출이름)[1] is not None:
+        return None
+    try:
+        its = json.loads(_get(f"{API}/fnlttSinglAcntAll.json?crtfc_key={_key()}&corp_code={code}&bsns_year={year}"
+                              f"&reprt_code={reprt}&fs_div={'CFS' if cfs else 'OFS'}", tries=2).decode("utf-8")).get("list") or []
+    except Exception:                                 # noqa: BLE001
+        return None
+    if reprt != REPRT["annual"]:                      # 누계 칸. 비면 1분기만 3개월 값
+        its = [dict(it, thstrm_amount=it.get("thstrm_add_amount") or (it.get("thstrm_amount") if reprt == REPRT["q1"] else None)) for it in its]
+    v, _, 금 = 앵.매출한해(its)
+    return None if v is None or 금 else int(v)
+
+
+def 행짓기(code, items, meta, year, reprt, want_cfs=True):
+    """CSV 한 줄. 매출이 비면 `매출보충` 으로 한 번 메운다."""
+    row = pick(items, want_cfs=want_cfs, reprt=reprt)
+    if row.get("매출액") is None:
+        row["매출액"] = 매출보충(code, year, reprt, items, row.get("재무제표구분") != "재무제표")
+    rev, op, debt, eq = row.get("매출액"), row.get("영업이익"), row.get("부채총계"), row.get("자본총계")
+    row.update({"회사명": meta.get("corp_name", ""), "종목코드": meta.get("stock_code", ""), "고유번호": code,
+                "영업이익률": round(op / rev, 4) if rev and op is not None else "",
+                "부채비율": round(debt / eq, 4) if eq and debt is not None else ""})
+    return row
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--year", type=int, default=dt.date.today().year - 1)
@@ -251,10 +235,7 @@ def main() -> None:
 
     reprt = REPRT["half"] if a.half else REPRT["annual"]
     fs_div = "OFS" if a.ofs else "CFS"
-    # **기본을 「거르지 않음」으로 둔다.** 예전 기본(2년)은 헛호출을 줄이려던 것인데,
-    # 예: 대상회사와 실제 핵심 표본 둘이
-    # 그 필터에 걸려 사라졌다. 600곳을 더 받아도 100곳씩 묶으므로 호출 6회 차이다.
-    # **정확성을 6회에 판 것이라 되돌린다.**
+    # 기본은 거르지 않음(머리 주석)
     since = a.since
 
     전수 = not a.codes and not since and not a.ofs
@@ -279,13 +260,7 @@ def main() -> None:
                 with open(전수이름, "a", newline="", encoding="utf-8-sig") as f:
                     w = csv.DictWriter(f, fieldnames=cols)
                     for code, items in g2.items():
-                        row = pick(items, want_cfs=True, reprt=reprt)
-                        meta = by_code.get(code, {})
-                        rev, op, debt, eq = row.get("매출액"), row.get("영업이익"), row.get("부채총계"), row.get("자본총계")
-                        row.update({"회사명": meta.get("corp_name", ""), "종목코드": meta.get("stock_code", ""), "고유번호": code,
-                                    "영업이익률": round(op / rev, 4) if rev and op is not None and rev != 0 else "",
-                                    "부채비율": round(debt / eq, 4) if eq and debt is not None and eq != 0 else ""})
-                        w.writerow(row)
+                        w.writerow(행짓기(code, items, by_code.get(code, {}), a.year, reprt))
         print(f"→ {전수이름}", file=sys.stderr)
         return
 
@@ -361,19 +336,9 @@ def main() -> None:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         for code, items in got.items():
-            meta = by_code.get(code, {})
-            row = pick(items, want_cfs=not a.ofs, reprt=reprt)
+            row = 행짓기(code, items, by_code.get(code, {}), a.year, reprt, not a.ofs)
             if row.get("표시통화") not in ("KRW", ""):
-                nonkrw.append(f"{meta.get('corp_name','')}({row.get('표시통화')})")
-            rev, op = row.get("매출액"), row.get("영업이익")
-            debt, eq = row.get("부채총계"), row.get("자본총계")
-            row.update({
-                "회사명": meta.get("corp_name", ""),
-                "종목코드": meta.get("stock_code", ""),
-                "고유번호": code,
-                "영업이익률": round(op / rev, 4) if rev and op is not None and rev != 0 else "",
-                "부채비율": round(debt / eq, 4) if eq and debt is not None and eq != 0 else "",
-            })
+                nonkrw.append(f"{row['회사명']}({row.get('표시통화')})")
             w.writerow(row)
     print(f"→ {out}", file=sys.stderr)
     if 진행 and os.path.exists(진행) and not misses:

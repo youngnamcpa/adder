@@ -1,30 +1,20 @@
 # -*- coding: utf-8 -*-
-"""워크북마감 — 부은 워크북을 마감한다 (W6b · 설계 3_점검_마감 5절 · 6_산식_설계 10-4).
+"""워크북마감 — 부은 워크북을 마감한다.
 
   python 스크립트/워크북마감.py <부은 워크북.xlsx> <가정.json> [--낼 <마감본.xlsx>] [--출력 <워크북마감.txt>]
                                 [--지도 <좌표지도.json>] [--재계산 자동|엑셀|formulas]
 
-  ① 판      좌표 지도 · 구조 선언과 워크북의 일치(I-151 — 구조 지문) · 굳힌 일정의 일치(I-152 — `일정전개.py --검산` 의 종료 코드)
+  ① 판      좌표 지도 · 구조 지문(I-151) · 굳힌 일정(I-152, `일정전개.py --검산`)
   ② 엔진    세 시나리오의 주당가치 · 영업가치 · 주주가치
-  ③ 기입    1번 「시나리오별 결과」 아홉 칸을 엔진 값으로 채운다(도구 기입 칸 — 사람이 옮겨 적지 않는다)
-  ④ 서식    서식마감(생성기) — 안 쓰는 줄(미사용 선언 · 구조가 쓰지 않는 매출 구분 3~5 …)과 이 회차에 해당하지 않는 점검 줄을 접고,
-            보이는 구획에만 로마 숫자를 다시 매기고, 주당 금액의 소수 자리를 표시 통화에 맞춘다
-  ⑤ 재계산  따로 띄운 엑셀로 비관 · 기준 · 낙관을 다시 계산해 15번 검증 시트 · 순환 참조(I-153) · 오류 값 칸(I-51) ·
-            엔진 = 워크북(I-53)을 읽는다. 납품 시나리오로 되돌려 다시 계산하고 쪽을 나눈 뒤(쪽나눔) 저장한다(캐시 값이 남는다)
-  ⑥ 판정    15번의 Error 0 · 검토사항(Review)마다 요건을 채운 검토 의견 · 도구 점검 통과 · 「확인 필요」류의 옛 판정 글 0 이면 「마감」.
-            검토사항 가운데 사람 판단 대기(가정 의견이 보고 · 판단 대기 · 같은 번호를 묻는 넘긴 몫 사람 몫 줄이 미결)인 것은 미완이 아니라
-            「사람대기목록」 에 적는다. 넘긴몫.py 가 그 목록을 사람 몫 줄로 세고 레터 게이트 ⑤ 가 막는다(한 항목을 ⑤ · ⑥ 두 곳에서 세지 않는다).
-            투자자 모드(가정 `메타.모드` = 투자자)는 의견을 적을 회계사가 없다. 의견이 요건을 못 채운 검토사항을 모두 같은 목록(까닭 「투자자 모드」)에
-            적는다. 넘긴몫.py 가 그 줄을 투자자 갈래로 가르고, 카드 없는 줄은 막지 않고 레터 「평가의 한계」 건수 · 부록 E 목록에 싣는다(게이트 ⑤ 가 맞댄다).
-            회계사 모드 · 모드 칸 없음 · 틀린 모드 값이면 종전대로 미완이다
-  ⑦ 개인 정보  납품 워크북은 독자에게 나간다 — 저장 전에 문서 속성의 작성자 · 마지막으로 수정한 사람 · 회사 · 관리자 · 설명 · 키워드 ·
-            주제 · 범주를 비우고(작성자는 「DCF 키트」) 사용자 지정 속성은 키트의 것(배치 지문 · 부음 표식)만 남기며 엑셀이 저장할 때
-            개인 정보를 지우게 한다(RemovePersonalInformation). 저장한 마감본의 문서 속성에 이 PC 의 사용자 이름이 남으면 I-154 Error(W6d)
-종료 코드: 0 마감 · 1 미완(미완 목록을 낸다) · 2 입력오류(파일 · JSON · 좌표 지도 · 엔진 · 엑셀과 formulas 모두 실패)
-
-엑셀은 `DispatchEx` 로 따로 띄운 것만 쓰고 그것만 끝낸다(사용자의 엑셀에 닿지 않는다). 원본 워크북을 직접 열지 않는다 — 임시 사본에서
-계산하고 마감본(--낼, 기본: 원본 곁의 「<이름>_마감.xlsx」)으로 저장한다. 엑셀을 띄우지 못하면 formulas 로 판정하고 그 사실을 적는다
-(그때 마감본에는 계산값이 없다). 가정 점검(자체검사)은 이 판의 판정에 넣지 않는다 — W7a 가 잇는다.
+  ③ 기입    1번 「시나리오별 결과」 아홉 칸을 엔진 값으로 채운다
+  ④ 서식    서식마감(생성기). 안 쓰는 줄 · 해당 없는 점검 줄 · 1번 빈 추가 시나리오와 민감도 줄 · 14번 선언 없는 표 구획을 접고 17번을 숨긴다
+  ⑤ 재계산  엑셀(없으면 LibreOffice, 그다음 formulas)로 세 시나리오를 다시 계산해 15번 · 순환(I-153) · 오류 칸(I-51) · 엔진 = 워크북(I-53)을 읽고
+            납품 시나리오로 저장한다(캐시 값이 남는다)
+  ⑥ 판정    15번 Error 0 · 검토사항마다 요건을 채운 의견 · 도구 점검 통과면 「마감」. 사람 판단 대기는 「사람대기목록」 에 적는다(넘긴몫.py · 게이트 ⑤).
+            투자자 모드는 의견이 요건을 못 채운 검토사항을 같은 목록(까닭 「투자자 모드」)에 적는다. 회계사 모드는 미완이다
+  ⑦ 개인 정보  작성자 · 수정자 · 회사 · 관리자 · 설명 · 키워드 · 주제 · 범주를 비우고 사용자 지정 속성은 키트의 것만 남긴다. 남으면 I-154 Error.
+            LibreOffice 가 단 OpenSymbol 글꼴은 맑은 고딕으로 바꾼다
+종료 코드: 0 마감 · 1 미완 · 2 입력오류(파일 · JSON · 좌표 지도 · 엔진 · 재계산 모두 실패)
 """
 import argparse
 import collections
@@ -67,7 +57,7 @@ from 종료코드 import 통과, 발견, 입력오류  # noqa: E402
 호출거부 = -2147418111
 
 
-중립작성자 = "DCF 키트"
+중립작성자 = ""
 키트속성 = (좌표.지문이름, 좌표.부음표식)           # 키트가 쓰는 사용자 지정 속성(배치 지문 · 부음 표식) — 개인 정보가 없다
 걷을속성 = ("Author", "Last Author", "Manager", "Company", "Comments", "Keywords", "Subject", "Category", "Hyperlink base")
 개인속성 = ("creator", "lastModifiedBy", "Company", "Manager", "description", "keywords", "subject", "category", "HyperlinkBase")
@@ -114,7 +104,7 @@ def _속성비우기_openpyxl(wb):
 
 def 속성점검(경로, 이름들):
     """I-154 — 저장한 마감본의 문서 속성(docProps 의 core · app · custom)에 개인 정보가 남았는가 → (판정 0/1, 글).
-    작성자 · 마지막으로 수정한 사람은 빈칸이거나 「DCF 키트」, 회사 · 관리자 · 설명 · 키워드 · 주제 · 범주는 빈칸,
+    작성자 · 마지막으로 수정한 사람 · 회사 · 관리자 · 설명 · 키워드 · 주제 · 범주는 빈칸,
     어느 속성에도 이 PC 의 사용자 이름(이름들)이 없어야 한다. 글에는 속성 이름만 적고 값(이름)은 적지 않는다."""
     import zipfile                                       # noqa: PLC0415
     걸린 = []
@@ -140,7 +130,7 @@ def 속성점검(경로, 이름들):
                     걸린.append(태그)
     if 걸린:
         return 1, "문서 속성에 개인 정보가 남았다 — %s(값은 적지 않는다)" % " · ".join(sorted(set(걸린)))
-    return 0, "문서 속성에 개인 정보 없음(작성자 「%s」 · 사용자 지정 속성은 키트의 것만)" % 중립작성자
+    return 0, "문서 속성에 개인 정보 없음(작성자 빈칸 · 사용자 지정 속성은 키트의 것만)"
 
 
 def _해시(바이트):
@@ -550,7 +540,7 @@ def _soffice경로():
 
 
 def _속성비우기_zip(경로):
-    """openpyxl 재저장 없이(LibreOffice 가 남긴 수식 캐시값 <v> 보존!) xlsx ZIP 내부 docProps XML 에서 개인정보를 비운다(I-154)."""
+    """openpyxl 재저장 없이(LibreOffice 가 남긴 수식 캐시값 <v> 보존) ZIP 안 docProps 의 개인정보를 비우고(I-154) LibreOffice 가 단 OpenSymbol 글꼴을 맑은 고딕으로 바꾼다."""
     import zipfile as _zf
     tmp_z = 경로 + ".clean_tmp"
     core_xml = (
@@ -566,6 +556,8 @@ def _속성비우기_zip(경로):
             raw = zin.read(info.filename)
             if info.filename == "docProps/core.xml":
                 raw = core_xml.encode("utf-8")
+            elif info.filename == "xl/styles.xml":
+                raw = raw.replace(b'"OpenSymbol"', '"맑은 고딕"'.encode("utf-8"))
             elif info.filename == "docProps/app.xml":
                 txt = raw.decode("utf-8", "replace")
                 for tg in ("Company", "Manager"):
@@ -839,6 +831,20 @@ def 마감(워크북, 가정경로, 낼곳=None, 지도곳=None, 재계산="자�
         접을 += ["S17R%03d" % n for n in range(101, 181) if s17.값("노드", n) in (None, "")]
     except (좌표.좌표오류, KeyError, ValueError):
         pass
+    try:                                        # 1번 빈 추가 시나리오 · 민감도 줄, 14번 선언 없는 표 구획(제목 줄부터 빈 줄 앞까지). 17번은 내부 말이라 시트째 숨긴다
+        s1 = 지.장(wb, "1")
+        for 머리, 줄 in ((73, range(74, 77)), (77, range(78, 84))):
+            빈 = [n for n in 줄 if s1.값("값1", n) in (None, "")]
+            접을 += ["S01R%03d" % n for n in 빈 + ([머리] if len(빈) == len(줄) else [])]
+        ws14 = wb[지.시트("14")]
+        빈줄 = [0] + [r for r in range(1, ws14.max_row + 1) if all(c.value is None for c in ws14[r])] + [ws14.max_row + 1]
+        for c in ws14["C"]:
+            if isinstance(c.value, str) and c.value.startswith("선언 없음("):
+                위, 아래 = max(b for b in 빈줄 if b < c.row), min(b for b in 빈줄 if b > c.row)
+                접을 += ["S14R%03d" % 지.번호("14", r) for r in range(위 + 1, 아래)]
+        wb[지.시트("17")].sheet_state = "hidden"
+    except (좌표.좌표오류, KeyError, ValueError, TypeError):
+        pass
     해당없음 = []
     for p, r, 자리 in 줄들:
         if r is not None and 자리.get("적용") and wb[지.시트("15")][자리["적용"]].value == "=0":
@@ -972,9 +978,9 @@ def 마감(워크북, 가정경로, 낼곳=None, 지도곳=None, 재계산="자�
         미완.append(("도구", "글", "옛 판정 글", "%d칸 — %s" % (len(옛글), " · ".join(옛글[:4]))))
 
     # 펴지 않은 계산 기호: 원고의 「{R:비관:…|폭1}」 이 글 칸에 그대로 남았는가(1.4.0)
-    import 레터이야기                                       # noqa: PLC0415
-    남은 = ["%s!%s 「%s」" % (ws.title, c.coordinate, 레터이야기.남은자리표시(c.value)[0][:40]) for ws in openpyxl.load_workbook(낼곳).worksheets
-          for 줄 in ws.iter_rows() for c in 줄 if isinstance(c.value, str) and not c.value.startswith("=") and 레터이야기.남은자리표시(c.value)]
+    import 레터궤적                                       # noqa: PLC0415
+    남은 = ["%s!%s 「%s」" % (ws.title, c.coordinate, 레터궤적.남은자리표시(c.value)[0][:40]) for ws in openpyxl.load_workbook(낼곳).worksheets
+          for 줄 in ws.iter_rows() for c in 줄 if isinstance(c.value, str) and not c.value.startswith("=") and 레터궤적.남은자리표시(c.value)]
     if 남은:
         셈["도구"] += 1
         미완.append(("도구", "글", "펴지 않은 계산 기호", "%d칸: %s. 재료를 갖춘 뒤 붓기부터 다시 돌린다" % (len(남은), " · ".join(남은[:4]))))

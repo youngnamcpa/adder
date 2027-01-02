@@ -40,7 +40,7 @@ import requests
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEERDIR = os.path.join(ROOT, "_raw", "peers")      # 기본 저장 폴더. `--출력` 으로 바꾼다
-HN = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HN = {"User-Agent": "DCF-research", "Accept": "application/json"}
 RCODE_CACHE = os.path.join(PEERDIR, "reuters_codes.json")
 
 
@@ -157,7 +157,7 @@ def 해외일봉(code: str, count: int = 400):
 
 
 SISE = "https://api.finance.naver.com/siseJson.naver"
-HF = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.naver.com/"}
+HF = {"User-Agent": "DCF-research", "Referer": "https://finance.naver.com/"}
 
 
 def 국내기간(code: str, 부터: str, 까지: str, 봉: str = "week"):

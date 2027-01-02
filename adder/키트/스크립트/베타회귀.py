@@ -47,7 +47,7 @@ import requests
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "_raw", "베타회귀")
-H = {"User-Agent": "Mozilla/5.0"}
+H = {"User-Agent": "DCF-research"}
 SISE = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1"
         "&startTime=%s&endTime=%s&timeframe=day")
 FOREIGN = "https://api.stock.naver.com/chart/foreign/%s/%s?periodType=weekCandle&count=110"

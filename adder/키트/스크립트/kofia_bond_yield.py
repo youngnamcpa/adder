@@ -50,7 +50,7 @@ COMP_AVG = "A20000"  # 평가사 평균(`23.1.9~)
 
 HEADERS = {
     "Content-Type": "application/xml; charset=UTF-8",
-    "User-Agent": "Mozilla/5.0",
+    "User-Agent": "DCF-research",
     "Referer": "https://www.kofiabond.or.kr/",
 }
 

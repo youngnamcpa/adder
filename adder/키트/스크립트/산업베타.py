@@ -1,40 +1,16 @@
 # -*- coding: utf-8 -*-
-"""다모다란 산업 무차입베타 — 유사기업 βU 의 **늘 붙는 대조값**이자, 회귀가 무너졌을 때 내려가는 섹터 사다리.
+"""다모다란 업종 무차입베타(「Unlevered beta corrected for cash」 칸). 유사기업 βU 의 대조값이자 축소의 사전값이다.
 
-**되풀이 2회로 만들었다.** 두 회차가 회귀 βU 를 기각하고
-섹터 상향식으로 내려갔는데, 그때마다 **웹 갈래를 띄워 손으로 받아 왔다.**
-market_data.py 가 Rf·ERP·회사채·합성등급 스프레드는 받는데 산업 베타표만 없었다.
+    python 스크립트/산업베타.py --지역 EM --산업 "Construction Supplies"
+    python 스크립트/산업베타.py --회사 "<영문 회사명>"        # 매핑표에서 그 회사의 줄
+    python 스크립트/산업베타.py --대상 KOSE:A123456 --βU 1.10  # 대상 줄 · 지역의 업종 βU 와 대조(±30%)
+    python 스크립트/산업베타.py --대상 KOSE:A123456 --해외후보  # 같은 줄의 미국 상장 회사
+    python 스크립트/산업베타.py --지역 EM --목록              # 그 지역의 업종 줄 전부
 
-**C2 기본 산출에 붙는다.** 종전에는 서열(⑲)이 깨진 뒤에만 부르는 도구라, 유사기업 βU 가 산업 βU 의
-4분의 1~3분의 2 인 판(국내 동종이 적은 플랫폼 · 게임 · 유통)이 자동으로 걸리지 않았다. 이제 조립기(`peer_조립.py` ·
-`peer_βU_us.py` · `peer_병합.py`)가 `대조값()` 으로 대상회사의 매핑 줄(GLOBAL · 지역) 현금보정 βU 를 표 머리에 싣고,
-핵심 평균이 그 둘 모두에서 ±30% 넘게 갈리면 ★ 를 단다.
-
-    python 스크립트/산업베타.py --지역 EM --산업 "Construction Supplies" "Engineering/Construction"
-    python 스크립트/산업베타.py --회사 "<영문 회사명>"        # 매핑표에서 그 회사의 줄을 찾는다
-    python 스크립트/산업베타.py --대상 KOSE:A123456 --βU 1.10  # 그 회사 줄 · 지역의 산업 βU 와 대조(±30%)
-    python 스크립트/산업베타.py --대상 KOSE:A123456 --해외후보  # 같은 줄의 미국 상장 회사(해외 동종 경로 ⑤)
-    python 스크립트/산업베타.py --지역 EM --목록              # 그 지역의 산업 줄 전부
-
-**줄을 이름으로 고르지 않는다** — `--회사` · `--대상` 으로 대상회사 자신이 어느 줄에 배정돼 있는지
-먼저 확인한다. 예: 시멘트 제조사는 이름으로는 「Building Materials」가 맞아 보이지만
-매핑표에는 **Construction Supplies(SIC 3241)** 다. 사명에 Cement 가 든 145곳 중
-**135곳**이 그 줄이고, 나머지 10곳은 오탐 5(Commencement·Advancement 등)와
-운송·유통·금융 자회사 5다 — **시멘트를 만드는 회사는 예외가 없다.**
-Building Materials 469곳에는 **Cement 가 든 회사가 한 곳도 없다**(창호·유리·타일이다).
-
-**지역도 매핑표가 정한다.** 같은 줄이라도 Global 0.9167 · EM 0.9062 · Japan 1.2079 ·
-US 1.0468 로 크게 갈린다. 매핑표의 「Broad Group」 이 지역이다(Emerging Markets → EM · United States → US · Japan → JAPAN ·
-그 밖은 GLOBAL).
-
-**주소를 박지 않는다.** 파일 주소는 `market_data.다모다란주소` 가 자료 페이지(datacurrent.html)의 링크에서 고른다 —
-링크가 안 보이면 받지 않고 멈춘다. 받은 것은 `~/.dcf캐시/` 에 두고(회차마다 다시 받지 않는다 — 파일이 크다),
-곁에 `{파일}.meta.json`(주소 · 받은 날 · Last-Modified)을 남긴다. 산출에는 **파일 안 갱신일(「Date updated」)** 과
-**평가기준일과의 차(일)** 를 싣는다 — 다음 해 평가기준일에도 같은 판을 조용히 쓰지 않게(판이 평가기준일보다 1년 넘게 이르거나
-평가기준일 뒤면 경보).
-
-**시점.** `--기준일` 을 주면 현행판 갱신일이 평가기준일 뒤일 때 보관판(archives/{줄기}YY.xls)으로 물러선다.
-갱신일 ≤ 평가기준일 인 판이 없으면 확인 불가(시점)로 멈춘다. 매핑표(indname.xls)는 보관판이 없어 현행판을 쓴다(회사 분류라 값이 아니다).
+줄은 이름으로 고르지 않는다. 매핑표(indname.xls)가 대상에 배정한 줄을 쓴다. 지역 줄은 GLOBAL · 대상 지역 · US 를 함께 낸다.
+주소는 박지 않는다. `market_data.다모다란주소` 가 datacurrent.html(베타 파일) · databreakdown.html(indname.xls)의 링크에서 고른다.
+받은 파일은 `~/.dcf캐시/` 에 두고 meta(주소 · 받은 날 · Last-Modified)를 곁에 남긴다. 산출에 파일 안 「Date updated」 와
+평가기준일과의 차를 싣는다. `--기준일` 을 주면 갱신일이 평가기준일 뒤인 현행판 대신 보관판(archives/{줄기}YY.xls)으로 물러선다.
 """
 import re
 import argparse
@@ -52,17 +28,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 지역표 = {"GLOBAL": "betaGlobal.xls", "EM": "betaemerg.xls",
         "JAPAN": "betaJapan.xls", "US": "betas.xls"}
 매핑파일 = "indname.xls"
-머리 = {"User-Agent": "Mozilla/5.0 (compatible; DCF-research/1.0)"}
+머리 = {"User-Agent": "DCF-research"}
 지역이름 = {"emerging markets": "EM", "united states": "US", "japan": "JAPAN"}
 미국거래소 = ("NYSE:", "NasdaqGS:", "NasdaqGM:", "NasdaqCM:", "NYSEAM:", "NYSEArca:", "BATS:")
 대조폭 = 0.30          # 핵심 평균이 산업 βU 의 ±30% 밖이면 ★(GLOBAL · 지역 둘 다 밖일 때)
 
 
 def 받기(이름, 조용=False):
-    """캐시에 없으면 자료 페이지의 링크로 내려받는다. 있으면 그대로 쓴다. 받으면 곁에 meta 를 남긴다."""
+    """캐시에 없으면 자료 페이지의 링크로 내려받는다. 곁에 meta(주소 · 받은 날)가 있을 때만 캐시를 쓴다."""
     os.makedirs(캐시, exist_ok=True)
     p = os.path.join(캐시, 이름)
-    if os.path.exists(p) and os.path.getsize(p) > 1000:
+    if os.path.exists(p) and os.path.getsize(p) > 1000 and os.path.exists(p + ".meta.json"):
         if not 조용:
             print("캐시 사용: %s (%.1f MB)" % (p, os.path.getsize(p) / 1e6))
         return p

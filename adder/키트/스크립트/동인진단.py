@@ -226,8 +226,7 @@ def 탄력성(실, 동인, 해들):
     하락 = [(x, y) for x, y in 쌍 if x < 0]
     if len(하락) >= 2 and len(쌍) - len(하락) >= 2:
         try:
-            import 계수사전 as _계                                   # noqa: PLC0415
-            r = _계.비대칭회귀(쌍)
+            r = 비대칭회귀(쌍)
             if r and r.get("β2") is not None:
                 낸["비대칭"] = {"β1": round(r["β1"], 4), "β2": round(r["β2"], 4), "se2": (round(r["se2"], 4) if r.get("se2") is not None else None),
                             "하락반응": round(r["β1"] + r["β2"], 4), "하락쌍수": r["하락쌍"],
@@ -2801,6 +2800,49 @@ def main():
     if 낸.get("A3재실행인자"):
         print("  A3 재실행 인자: %s" % 낸["A3재실행인자"])
     sys.exit(통과)
+
+
+
+
+def 비대칭회귀(쌍):
+    """ABJ Model I — y = β0 + β1 x + β2 D x (D = x < 0). → {β1, se1, β2, se2, n, 하락쌍} 또는 None(쌍 셋 미만 · 특이)."""
+    n = len(쌍)
+    if n < 3:
+        return None
+    X = [[1.0, x, x if x < 0 else 0.0] for x, _ in 쌍]
+    y = [v for _, v in 쌍]
+    하락 = sum(1 for x, _ in 쌍 if x < 0)
+    k = 3 if 하락 >= 1 and 하락 < n else 2
+    if k == 2:
+        X = [r[:2] for r in X]
+    XtX = [[sum(r[i] * r[j] for r in X) for j in range(k)] for i in range(k)]
+    Xty = [sum(r[i] * v for r, v in zip(X, y)) for i in range(k)]
+    inv = _역행렬(XtX)
+    if inv is None:
+        return None
+    β = [sum(inv[i][j] * Xty[j] for j in range(k)) for i in range(k)]
+    잔 = [v - sum(b * r[i] for i, b in enumerate(β)) for r, v in zip(X, y)]
+    df = n - k
+    s2 = (sum(e * e for e in 잔) / df) if df > 0 else 0.0
+    se = [math.sqrt(max(0.0, s2 * inv[i][i])) for i in range(k)]
+    return {"β1": β[1], "se1": se[1], "β2": (β[2] if k == 3 else None), "se2": (se[2] if k == 3 else None), "n": n, "하락쌍": 하락}
+
+
+def _역행렬(M):
+    n = len(M)
+    A = [list(map(float, r)) + [1.0 if i == j else 0.0 for j in range(n)] for i, r in enumerate(M)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(A[r][c]))
+        if abs(A[p][c]) < 1e-12:
+            return None
+        A[c], A[p] = A[p], A[c]
+        피 = A[c][c]
+        A[c] = [v / 피 for v in A[c]]
+        for r in range(n):
+            if r != c and A[r][c] != 0:
+                f = A[r][c]
+                A[r] = [a - f * b for a, b in zip(A[r], A[c])]
+    return [r[n:] for r in A]
 
 
 if __name__ == "__main__":

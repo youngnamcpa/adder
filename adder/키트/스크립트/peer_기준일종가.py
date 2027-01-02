@@ -33,7 +33,7 @@ import requests
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEER = 피경.피어폴더(ROOT)                    # 사슬 `--캐시` 가 DCF_PEER_CACHE 로 닿는다(종전에는 이 도구만 키트 _raw/peers 에 썼다)
-H = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+H = {"User-Agent": "DCF-research", "Accept": "application/json"}
 
 spec = importlib.util.spec_from_file_location(
     "naver_price", os.path.join(ROOT, "스크립트", "naver_price.py"))
